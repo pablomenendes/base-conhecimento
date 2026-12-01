@@ -3,13 +3,6 @@ name: Publicar no GitHub Pages
 on:
   push:
     branches: [main]
-    paths:
-      - "base-conhecimento-sig2000.html"
-      - "base-conhecimento-dados.js"
-      - "api-config.js"
-      - "logo-sig2000-branca.webp"
-      - "favicon-sig2000.png"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
