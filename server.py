@@ -12,22 +12,25 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
-DB_DIR = ROOT / "instance"
-DB_PATH = DB_DIR / "sig2000-knowledge.sqlite3"
-HOST = os.environ.get("SIG2000_HOST", "127.0.0.1")
-PORT = int(os.environ.get("SIG2000_PORT", "8000"))
+DB_PATH = Path(os.environ.get("SIG2000_DB_PATH", str(ROOT / "instance" / "sig2000-knowledge.sqlite3")))
+DB_DIR = DB_PATH.parent
+HOST = os.environ.get("SIG2000_HOST", "0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1")
+PORT = int(os.environ.get("PORT", os.environ.get("SIG2000_PORT", "8000")))
 ADMIN_TOKEN = os.environ.get("SIG2000_ADMIN_TOKEN") or secrets.token_urlsafe(32)
+CORS_ORIGINS = {origin.strip() for origin in os.environ.get("SIG2000_CORS_ORIGIN", "").split(",") if origin.strip()}
 MODULES = {"Clientes", "Compras", "Produtos", "Financeiro", "Vendas", "Gerencial", "NF-e"}
 STATIC_FILES = {
     "/": ("base-conhecimento-sig2000.html", "text/html; charset=utf-8"),
     "/base-conhecimento-sig2000.html": ("base-conhecimento-sig2000.html", "text/html; charset=utf-8"),
     "/base-conhecimento-dados.js": ("base-conhecimento-dados.js", "text/javascript; charset=utf-8"),
+    "/api-config.js": ("api-config.js", "text/javascript; charset=utf-8"),
+    "/favicon-sig2000.png": ("favicon-sig2000.png", "image/png"),
     "/logo-sig2000-branca.webp": ("logo-sig2000-branca.webp", "image/webp"),
 }
 
 
 def connect_db() -> sqlite3.Connection:
-    DB_DIR.mkdir(exist_ok=True)
+    DB_DIR.mkdir(exist_ok=True, parents=True)
     db = sqlite3.connect(DB_PATH, timeout=15)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=FULL")
@@ -80,6 +83,12 @@ def clean_contents(value: object, allowed_modules: set[str]) -> list[dict]:
 class Handler(BaseHTTPRequestHandler):
     server_version = "SIG2000Knowledge/1.0"
 
+    def send_cors_headers(self) -> None:
+        origin = self.headers.get("Origin", "")
+        if origin and origin in CORS_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
+
     def send_json(self, code: int, value: dict) -> None:
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -87,8 +96,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_cors_headers()
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self) -> None:
+        if not urlparse(self.path).path.startswith("/api/"):
+            self.send_json(404, {"error": "not found"})
+            return
+        self.send_response(204)
+        self.send_cors_headers()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path

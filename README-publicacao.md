@@ -30,3 +30,10 @@ O endpoint `GET /api/modules` lista os módulos adicionais e `POST /api/modules`
 ## Modo de arquivo local
 
 Abrir o HTML diretamente (`file://`) continua usando armazenamento local do navegador. Esse modo é apenas uma cópia por navegador e não sincroniza entre pessoas. Para usar o banco central, sempre acesse o site pelo servidor publicado ou pelo `server.py` local.
+
+
+## GitHub Pages e API externa
+
+O GitHub Pages publica apenas os arquivos estáticos do site; ele não executa `server.py` nem armazena gravações do SQLite. O workflow em `.github/workflows/pages.yml` gera o `index.html`. Para a demonstração, deixe a variável `SIG2000_API_BASE` vazia: o site funcionará como apresentação e novos conteúdos ficarão salvos somente no navegador atual. O endereço do site deste repositório será `https://pablomenendes.github.io/base-conhecimento/`.
+
+Hospede `server.py` em um serviço Python com armazenamento persistente e configure `SIG2000_HOST=0.0.0.0`, `PORT` conforme fornecida pelo serviço, `SIG2000_DB_PATH` apontando para dentro do disco persistente, `SIG2000_ADMIN_TOKEN` como segredo e `SIG2000_CORS_ORIGIN=https://pablomenendes.github.io`. Quando a API estiver disponível, defina `SIG2000_API_BASE` em GitHub > Settings > Secrets and variables > Actions > Variables com a URL HTTPS do servidor. Em Settings > Pages, selecione GitHub Actions como origem. A demonstração estática não terá gravação central: cada navegador mantém seus próprios dados localmente.
