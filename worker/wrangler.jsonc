@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sig2000-api",
+  "account_id": "37399f4c10274c9f8a50a3b8245fa4a7",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    "CORS_ORIGIN": "https://pablomenendes.github.io"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sig2000-knowledge",
+      "database_id": "ebd9eb78-ef9e-4e12-9725-8e6a15598144",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

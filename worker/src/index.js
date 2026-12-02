@@ -1,0 +1,234 @@
+const DEFAULT_MODULES = [
+  "Clientes",
+  "Compras",
+  "Produtos",
+  "Financeiro",
+  "Vendas",
+  "Gerencial",
+  "NF-e",
+];
+const MAX_BODY_BYTES = 50_000_000;
+const MAX_CONTENT_BYTES = 1_850_000;
+
+function json(value, status = 200, origin = "") {
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    Vary: "Origin",
+  };
+  if (origin) headers["Access-Control-Allow-Origin"] = origin;
+  return new Response(JSON.stringify(value), { status, headers });
+}
+
+function error(message, status, origin) {
+  return json({ error: message }, status, origin);
+}
+
+function allowedOrigin(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  return origin && origin === env.CORS_ORIGIN ? origin : "";
+}
+
+function hasAdminAccess(request, env) {
+  const supplied = request.headers.get("Authorization") || "";
+  return Boolean(env.ADMIN_TOKEN) && supplied === `Bearer ${env.ADMIN_TOKEN}`;
+}
+
+async function readJson(request) {
+  const declaredSize = Number(request.headers.get("Content-Length") || 0);
+  if (declaredSize > MAX_BODY_BYTES) throw new HttpError("Envio excede 50 MB.", 413);
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
+    throw new HttpError("Envio excede 50 MB.", 413);
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError("JSON inválido.", 400);
+  }
+}
+
+class HttpError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function cleanContents(value, allowedModules) {
+  if (!Array.isArray(value) || value.length > 10_000) {
+    throw new HttpError("contents deve ser uma lista com até 10.000 registros.", 400);
+  }
+  const seenIds = new Set();
+  return value.map((input) => {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new HttpError("Registro inválido.", 400);
+    }
+    const item = { ...input };
+    if (typeof item.id !== "string" || !item.id.startsWith("custom-") || item.id.length > 100) {
+      throw new HttpError("ID inválido.", 400);
+    }
+    if (seenIds.has(item.id)) throw new HttpError("ID duplicado.", 400);
+    seenIds.add(item.id);
+    if (!["guia", "erro"].includes(item.tipo) || !allowedModules.has(item.mod)) {
+      throw new HttpError("Módulo ou tipo inválido.", 400);
+    }
+    if (typeof item.titulo !== "string" || !item.titulo.trim() || item.titulo.length > 140) {
+      throw new HttpError("Título inválido.", 400);
+    }
+    const menu = item.menu ?? "";
+    if (typeof menu !== "string" || menu.length > 12 || (menu && !/^\d+$/.test(menu))) {
+      throw new HttpError("Número de menu inválido.", 400);
+    }
+    if (typeof item.editorHtml !== "string" || new TextEncoder().encode(item.editorHtml).byteLength > MAX_CONTENT_BYTES) {
+      throw new HttpError("O conteúdo excede o limite de 1,85 MB do banco. Reduza ou divida as imagens.", 413);
+    }
+    item.personalizado = true;
+    const contentJson = JSON.stringify(item);
+    if (new TextEncoder().encode(contentJson).byteLength > MAX_CONTENT_BYTES) {
+      throw new HttpError("O registro excede o limite de 1,85 MB do banco. Reduza ou divida as imagens.", 413);
+    }
+    return {
+      item,
+      contentJson,
+      params: [item.id, item.mod, item.tipo, item.titulo, menu, contentJson, new Date().toISOString()],
+    };
+  });
+}
+
+async function writeContents(request, env, origin, replace) {
+  if (!hasAdminAccess(request, env)) return error("Senha administrativa incorreta.", 401, origin);
+  try {
+    const payload = await readJson(request);
+    const customModules = await env.DB.prepare("SELECT name FROM knowledge_modules").all();
+    const allowedModules = new Set([
+      ...DEFAULT_MODULES,
+      ...(customModules.results || []).map((row) => row.name),
+    ]);
+    const entries = cleanContents(payload?.contents, allowedModules);
+    const stamp = new Date().toISOString();
+    const statements = [];
+    if (replace) statements.push(env.DB.prepare("DELETE FROM knowledge_contents"));
+    const upsert = env.DB.prepare(`
+      INSERT INTO knowledge_contents(id, module, kind, title, menu_number, content_json, updated_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module=excluded.module,
+        kind=excluded.kind,
+        title=excluded.title,
+        menu_number=excluded.menu_number,
+        content_json=excluded.content_json,
+        updated_at=excluded.updated_at
+    `);
+    for (const entry of entries) {
+      entry.params[6] = stamp;
+      statements.push(upsert.bind(...entry.params));
+    }
+    if (statements.length) await env.DB.batch(statements);
+    return json({ ok: true, saved: entries.length, updatedAt: stamp }, 200, origin);
+  } catch (cause) {
+    if (cause instanceof HttpError) return error(cause.message, cause.status, origin);
+    console.error("Failed to save content", cause);
+    return error("Não foi possível salvar os conteúdos no banco.", 500, origin);
+  }
+}
+
+async function handle(request, env) {
+  const origin = allowedOrigin(request, env);
+  const url = new URL(request.url);
+  const path = url.pathname;
+
+  if (request.method === "OPTIONS" && path.startsWith("/api/")) {
+    const headers = new Headers({
+      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Max-Age": "600",
+      Vary: "Origin",
+    });
+    if (origin) headers.set("Access-Control-Allow-Origin", origin);
+    return new Response(null, { status: 204, headers });
+  }
+
+  if (request.method === "GET" && path === "/api/health") {
+    try {
+      await env.DB.prepare("SELECT 1").first();
+      return json({ ok: true, storage: "cloudflare-d1" }, 200, origin);
+    } catch {
+      return error("Banco indisponível.", 503, origin);
+    }
+  }
+
+  if (request.method === "GET" && path === "/api/modules") {
+    try {
+      const result = await env.DB.prepare("SELECT slug, name FROM knowledge_modules ORDER BY name COLLATE NOCASE").all();
+      return json({ modules: result.results || [] }, 200, origin);
+    } catch {
+      return error("Não foi possível ler os módulos.", 500, origin);
+    }
+  }
+
+  if (request.method === "GET" && path === "/api/contents") {
+    try {
+      const result = await env.DB.prepare("SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").all();
+      return json({ contents: (result.results || []).map((row) => JSON.parse(row.content_json)) }, 200, origin);
+    } catch {
+      return error("Não foi possível ler os conteúdos.", 500, origin);
+    }
+  }
+
+  if (request.method === "POST" && path === "/api/modules") {
+    if (!hasAdminAccess(request, env)) return error("Senha administrativa incorreta.", 401, origin);
+    try {
+      const item = await readJson(request);
+      const slug = item?.slug;
+      const name = typeof item?.name === "string" ? item.name.trim() : "";
+      if (typeof slug !== "string" || !/^[a-z0-9]{2,30}$/.test(slug)) {
+        throw new HttpError("Identificador do módulo inválido.", 400);
+      }
+      if (name.length < 2 || name.length > 40) {
+        throw new HttpError("O nome deve ter entre 2 e 40 caracteres.", 400);
+      }
+      const createdAt = new Date().toISOString();
+      await env.DB.prepare("INSERT INTO knowledge_modules(slug, name, created_at) VALUES(?, ?, ?)")
+        .bind(slug, name, createdAt).run();
+      return json({ ok: true, slug, name, createdAt }, 201, origin);
+    } catch (cause) {
+      if (cause instanceof HttpError) return error(cause.message, cause.status, origin);
+      if (String(cause?.message || "").includes("UNIQUE constraint failed")) {
+        return error("Módulo ou nome já existe.", 409, origin);
+      }
+      return error("Não foi possível criar o módulo.", 500, origin);
+    }
+  }
+
+  if (request.method === "PUT" && path === "/api/item") {
+    return writeContents(request, env, origin, false);
+  }
+  if (request.method === "PUT" && path === "/api/contents") {
+    return writeContents(request, env, origin, true);
+  }
+  if (request.method === "DELETE" && path.startsWith("/api/item/")) {
+    if (!hasAdminAccess(request, env)) return error("Senha administrativa incorreta.", 401, origin);
+    const id = decodeURIComponent(path.slice("/api/item/".length));
+    if (!id.startsWith("custom-") || id.length > 100) return error("ID inválido.", 400, origin);
+    try {
+      await env.DB.prepare("DELETE FROM knowledge_contents WHERE id = ?").bind(id).run();
+      return json({ ok: true }, 200, origin);
+    } catch {
+      return error("Não foi possível excluir o conteúdo.", 500, origin);
+    }
+  }
+  return error("Rota não encontrada.", 404, origin);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await handle(request, env);
+    } catch (cause) {
+      console.error("Unhandled API error", cause);
+      return error("Erro interno da API.", 500, allowedOrigin(request, env));
+    }
+  },
+};
