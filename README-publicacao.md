@@ -74,11 +74,11 @@ No repositório do GitHub, acesse **Settings → Secrets and variables → Actio
 
 Depois, em **Actions**, execute novamente o workflow `Publicar no GitHub Pages`. O workflow já injeta essa variável no site e a API já aceita chamadas somente da origem `https://pablomenendes.github.io`.
 
-O site lê os registros sem autenticação e exige a senha administrativa para gravar alterações. O banco não deve receber dados confidenciais se o site precisar permanecer público. Para restringir a leitura, será necessário adicionar login à aplicação.
+A importação de backup pelo site é aditiva: mantém os registros existentes e adiciona apenas IDs que ainda não estão no banco. O site lê os registros sem autenticação e exige a senha administrativa para gravar alterações. O banco não deve receber dados confidenciais se o site precisar permanecer público. Para restringir a leitura, será necessário adicionar login à aplicação.
 
 ### Rotas da API
 
-`GET /api/modules` lista os módulos personalizados; `POST /api/modules` cria um módulo. `GET /api/contents` lista os registros; `PUT /api/item` cria ou atualiza registros; `DELETE /api/item/{id}` remove um registro; `PUT /api/contents` substitui os registros personalizados ao restaurar um backup. As rotas de escrita exigem `Authorization: Bearer <senha administrativa>`.
+`GET /api/modules` lista os módulos personalizados; `POST /api/modules` cria um módulo. `GET /api/contents` lista os registros; `PUT /api/item` cria ou atualiza registros; `DELETE /api/item/{id}` remove um registro; `PUT /api/contents` é uma operação de substituição em lote. O botão de importação do site usa `PUT /api/item` apenas para adicionar registros cujos IDs ainda não existem. As rotas de escrita exigem `Authorization: Bearer <senha administrativa>`.
 
 ## Modo de arquivo local
 
