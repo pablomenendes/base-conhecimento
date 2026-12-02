@@ -76,6 +76,8 @@ Depois, em **Actions**, execute novamente o workflow `Publicar no GitHub Pages`.
 
 A importação de backup pelo site é aditiva: mantém os registros existentes e adiciona apenas IDs que ainda não estão no banco. O site lê os registros sem autenticação e exige a senha administrativa para gravar alterações. O banco não deve receber dados confidenciais se o site precisar permanecer público. Para restringir a leitura, será necessário adicionar login à aplicação.
 
+Os guias e erros originais do módulo Produtos podem ser editados pela página do registro. A edição fica salva como conteúdo personalizado e oculta a versão original; **Restaurar original** remove essa edição. No editor, use **＋ Quadro** para separar explicações em cartões dentro do mesmo conteúdo.
+
 ### Rotas da API
 
 `GET /api/modules` lista os módulos personalizados; `POST /api/modules` cria um módulo. `GET /api/contents` lista os registros; `PUT /api/item` cria ou atualiza registros; `DELETE /api/item/{id}` remove um registro; `PUT /api/contents` é uma operação de substituição em lote. O botão de importação do site usa `PUT /api/item` apenas para adicionar registros cujos IDs ainda não existem. As rotas de escrita exigem `Authorization: Bearer <senha administrativa>`.
