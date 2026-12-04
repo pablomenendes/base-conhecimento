@@ -35,7 +35,7 @@ jobs:
           fi
           mkdir -p _site
           cp base-conhecimento-sig2000.html _site/index.html
-          cp base-conhecimento-dados.js api-config.js logo-sig2000-branca.webp favicon-sig2000.png _site/
+          cp base-conhecimento-dados.js base-conhecimento-menus.js api-config.js logo-sig2000-branca.webp favicon-sig2000.png _site/
           printf 'window.SIG2000_API_BASE = "%s";\n' "$API_BASE" > _site/api-config.js
       - name: Enviar artefato do site
         uses: actions/upload-pages-artifact@v3
