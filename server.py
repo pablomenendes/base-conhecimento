@@ -23,6 +23,7 @@ STATIC_FILES = {
     "/": ("base-conhecimento-sig2000.html", "text/html; charset=utf-8"),
     "/base-conhecimento-sig2000.html": ("base-conhecimento-sig2000.html", "text/html; charset=utf-8"),
     "/base-conhecimento-dados.js": ("base-conhecimento-dados.js", "text/javascript; charset=utf-8"),
+    "/base-conhecimento-menus.js": ("base-conhecimento-menus.js", "text/javascript; charset=utf-8"),
     "/api-config.js": ("api-config.js", "text/javascript; charset=utf-8"),
     "/favicon-sig2000.png": ("favicon-sig2000.png", "image/png"),
     "/logo-sig2000-branca.webp": ("logo-sig2000-branca.webp", "image/webp"),
