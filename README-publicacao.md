@@ -1,17 +1,3 @@
-## Fala ai Pablo, deu certo kkk
-
-
-
-
-
-
-
-
-
-
-
-
-
 # Base de conhecimento SIG2000
 
 ## Executar localmente com banco de dados
