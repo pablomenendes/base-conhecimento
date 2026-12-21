@@ -1,0 +1,33 @@
+name: Publicar API e MCP
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+      - "base-conhecimento-dados.js"
+      - ".github/workflows/publicar-worker.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sig2000-worker
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Informar ausência de credencial
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: echo "::warning::Publicação do Worker ignorada porque CLOUDFLARE_API_TOKEN não está configurado."
+      - name: Publicar Worker
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: worker
+          wranglerVersion: "4"
+          command: deploy

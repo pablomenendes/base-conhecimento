@@ -1,3 +1,6 @@
+import { buscarConteudos, carregarConhecimento } from "./knowledge.js";
+import { mcpHttp } from "./mcp.js";
+
 const DEFAULT_MODULES = [
   "Clientes",
   "Compras",
@@ -138,6 +141,38 @@ async function handle(request, env) {
   const origin = allowedOrigin(request, env);
   const url = new URL(request.url);
   const path = url.pathname;
+
+  if (path === "/mcp") {
+    const caller = request.headers.get("Origin");
+    if (caller && caller !== url.origin && !allowedOrigin(request, env)) return new Response(null, { status: 403 });
+    return mcpHttp(request, env);
+  }
+
+  if (request.method === "GET" && (path === "/api/knowledge/search" ||
+      path === "/api/knowledge/modules" || path.startsWith("/api/knowledge/tutorial/"))) {
+    try {
+      const { registros, modulos } = await carregarConhecimento(env);
+      if (path === "/api/knowledge/modules") return json({ modulos }, 200, origin);
+      if (path.startsWith("/api/knowledge/tutorial/")) {
+        const id = decodeURIComponent(path.slice("/api/knowledge/tutorial/".length));
+        const registro = registros.find(d => d.id === id);
+        return registro ? json(registro, 200, origin) : error("Registro não encontrado.", 404, origin);
+      }
+      const p = url.searchParams;
+      let resultados;
+      try {
+        resultados = buscarConteudos(registros, {
+          q: p.get("q") || "", modulo: p.get("modulo") || "", menu: p.get("menu") || "",
+          limite: p.has("limite") ? Number(p.get("limite")) : 10,
+        });
+      } catch (cause) {
+        return error(cause.message, 400, origin);
+      }
+      return json({ resultados }, 200, origin);
+    } catch {
+      return error("Não foi possível consultar a base.", 500, origin);
+    }
+  }
 
   if (request.method === "OPTIONS" && path.startsWith("/api/")) {
     const headers = new Headers({

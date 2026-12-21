@@ -1,0 +1,8 @@
+{
+  "name": "sig2000-knowledge-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preview:local": "node preview.mjs"
+  }
+}
