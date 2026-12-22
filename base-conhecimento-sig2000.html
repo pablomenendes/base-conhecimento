@@ -327,9 +327,6 @@ main.wrap:has(.assistant-page){display:flex;flex:1;min-height:0;max-width:none;p
 .assistant-page .chat-card{border:1px solid var(--line);border-radius:23px;box-shadow:0 12px 36px #10284a16}
 .chat-window-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px clamp(16px,2vw,28px);border-bottom:1px solid var(--line);background:var(--surface);flex:none}
 .chat-window-brand{display:flex;align-items:center;gap:12px;min-width:0}
-.chat-window-dots{display:flex;gap:5px;flex:none}
-.chat-window-dots i{display:block;width:10px;height:10px;border-radius:50%;background:#dce5f0}
-.chat-window-dots i:first-child{background:#fcbf16}.chat-window-dots i:nth-child(2){background:#aabbd0}
 .chat-window-title{margin:0;font:700 1rem/1.3 system-ui,"Segoe UI",sans-serif;letter-spacing:normal;color:var(--ink)}
 .chat-window-tag{font:700 .72rem/1.2 system-ui,"Segoe UI",sans-serif;color:var(--guia);background:var(--guia-bg);border-radius:20px;padding:6px 10px;white-space:nowrap}
 .assistant-page .chat-conversations{background:var(--bg);padding:8px clamp(12px,1.5vw,22px)}
@@ -351,7 +348,29 @@ main.wrap:has(.assistant-page){display:flex;flex:1;min-height:0;max-width:none;p
 .assistant-page .compose-field .btn:hover{background:#ffd14e}
 :root[data-theme="dark"] .chat-source{background:#382f19;border-color:#725d26;color:#ffe29a}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .chat-source{background:#382f19;border-color:#725d26;color:#ffe29a}}
-@media(max-width:640px){.assistant-page .chat-card{border-radius:17px}.chat-window-bar{padding:12px}.chat-window-tag{font-size:.65rem;padding:5px 7px}.chat-window-brand{gap:7px}.chat-window-title{font-size:.86rem}.chat-window-dots{gap:3px}.chat-window-dots i{width:7px;height:7px}.chat-message .bub{padding:12px 14px;font-size:.93rem}.chat-speaker-mark{width:32px;height:32px}}
+@media(max-width:640px){.assistant-page .chat-card{border-radius:17px}.chat-window-bar{padding:12px}.chat-window-tag{font-size:.65rem;padding:5px 7px}.chat-window-brand{gap:7px}.chat-window-title{font-size:.86rem}.chat-message .bub{padding:12px 14px;font-size:.93rem}.chat-speaker-mark{width:32px;height:32px}}
+.chat-sparkle{display:block;fill:currentColor;flex:none}
+.chat-window-sparkle,.chat-speaker-mark{display:grid;place-items:center;background:#10264b;color:#ffca25;flex:none}
+.chat-window-sparkle{width:34px;height:34px;border-radius:10px}.chat-window-sparkle svg{width:23px;height:23px}
+.chat-message.a{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:7px 10px}
+.chat-speaker{grid-column:1;grid-row:1;display:block}
+.chat-speaker-mark{width:28px;height:28px;border-radius:9px}.chat-speaker-mark svg{width:17px;height:17px}
+.chat-message.a>.bub,.chat-message.a>.chat-sources{grid-column:2}
+.conversation-action{position:relative}
+.conversation-action[data-tooltip]:is(:hover,:focus-visible):after{content:attr(data-tooltip);position:absolute;z-index:12;top:calc(100% + 8px);right:0;padding:6px 9px;border-radius:7px;background:#10264b;color:#fff;font:600 .74rem/1.3 system-ui,"Segoe UI",sans-serif;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px #10264b30}
+.conversation-dialog{width:min(420px,calc(100vw - 32px));max-width:none;margin:auto;padding:0;border:1px solid var(--line);border-radius:19px;background:var(--surface);color:var(--ink);box-shadow:0 18px 60px #0b21424d}
+.conversation-dialog::backdrop{background:#0b1c36a3}
+.conversation-dialog form{display:grid;gap:15px;padding:22px}
+.conversation-dialog h2{margin:0;font:700 1.2rem/1.3 system-ui,"Segoe UI",sans-serif;letter-spacing:normal}
+.conversation-dialog p{margin:0;color:var(--muted);font-size:.9rem;line-height:1.5}
+.conversation-dialog label{display:grid;gap:6px;font:600 .84rem/1.4 system-ui,"Segoe UI",sans-serif}
+.conversation-dialog input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:400 .95rem/1.4 system-ui,"Segoe UI",sans-serif}
+.conversation-dialog [hidden]{display:none!important}
+.conversation-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:3px}
+.conversation-dialog-actions button{border:1px solid var(--line);border-radius:9px;padding:8px 14px;background:var(--surface);color:var(--ink);font:700 .84rem/1.4 system-ui,"Segoe UI",sans-serif;cursor:pointer}
+.conversation-dialog-actions .confirm{background:#fcbf16;border-color:#e5a900;color:#10264b}
+.conversation-dialog-actions .confirm.danger{background:#b83229;border-color:#a72821;color:#fff}
+@media(max-width:640px){.chat-window-sparkle{width:28px;height:28px;border-radius:8px}.chat-window-sparkle svg{width:19px;height:19px}.chat-speaker-mark{width:25px;height:25px}.chat-message.a{grid-template-columns:25px minmax(0,1fr);column-gap:7px}}
 </style>
 </head>
 <body>
@@ -560,15 +579,23 @@ main.wrap:has(.assistant-page){display:flex;flex:1;min-height:0;max-width:none;p
 
   V.chat=()=>{const f=document.createDocumentFragment(),page=el("div","assistant-page"),box=el("div","msgs"),card=el("section","chat-card"),cf=el("form","cform"),label=el("label",null,"Sua dúvida"),ta=el("textarea"),b=el("button","btn primary","Enviar");
     card.setAttribute("aria-label","Assistente SIG2000");
-    const barra=el("header","chat-window-bar"),marca=el("div","chat-window-brand"),pontos=el("span","chat-window-dots");pontos.setAttribute("aria-hidden","true");for(let i=0;i<3;i++)pontos.appendChild(el("i"));marca.append(pontos,el("h1","chat-window-title","Assistente SIG2000"));barra.append(marca,el("span","chat-window-tag","Base de conhecimento"));card.appendChild(barra);
+    const estrelaChat=()=>{const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS("http://www.w3.org/2000/svg","path");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("class","chat-sparkle");svg.setAttribute("aria-hidden","true");p.setAttribute("d","M10 2.5c.9 5.3 3.2 7.6 8.5 8.5-5.3.9-7.6 3.2-8.5 8.5-.9-5.3-3.2-7.6-8.5-8.5C6.8 10.1 9.1 7.8 10 2.5Zm9 13c.4 2.3 1.5 3.4 3.8 3.8-2.3.4-3.4 1.5-3.8 3.8-.4-2.3-1.5-3.4-3.8-3.8 2.3-.4 3.4-1.5 3.8-3.8Z");svg.appendChild(p);return svg;};
+    const barra=el("header","chat-window-bar"),marca=el("div","chat-window-brand"),estrela=el("span","chat-window-sparkle");estrela.setAttribute("aria-hidden","true");estrela.appendChild(estrelaChat());marca.append(estrela,el("h1","chat-window-title","Assistente SIG2000"));barra.append(marca,el("span","chat-window-tag","Base de conhecimento"));card.appendChild(barra);
     const navega=el("div","chat-conversations"),abas=el("div","conversation-tabs"),acoes=el("div","conversation-actions"),aviso=el("div","conversation-notice"),painel=el("div","chat-panel");
     abas.setAttribute("role","tablist");abas.setAttribute("aria-label","Conversas do assistente");painel.id="assistant-conversation-panel";painel.setAttribute("role","tabpanel");aviso.setAttribute("role","status");
     const iconeChat=nome=>{const caminhos={nova:"M12 5v14M5 12h14",renomear:"m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z",excluir:"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7",guia:"M4 5.5c3-1 5.5-.7 8 1v13c-2.5-1.7-5-2-8-1v-13Zm16 0c-3-1-5.5-.7-8 1v13c2.5-1.7 5-2 8-1v-13Z"};const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),path=document.createElementNS("http://www.w3.org/2000/svg","path");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");path.setAttribute("d",caminhos[nome]);svg.appendChild(path);return svg;};
-    const acao=(texto,icone,fn)=>{const b=el("button","conversation-action");b.type="button";b.title=texto;b.setAttribute("aria-label",texto);b.appendChild(iconeChat(icone));b.onclick=fn;acoes.appendChild(b);return b;};
+    const acao=(texto,icone,fn)=>{const b=el("button","conversation-action");b.type="button";b.dataset.tooltip=texto;b.setAttribute("aria-label",texto);b.appendChild(iconeChat(icone));b.onclick=fn;acoes.appendChild(b);return b;};
     const ativar=(c,foco=false)=>{if(c!==conversaAtual){conversaAtual.criacao=criacaoAssistente;conversaAtual=c;msgs=c.mensagens;criacaoAssistente=c.criacao||null;ta.value=c.rascunho||"";salvarConversas();}b.disabled=msgs.some(m=>m.pending);pintarChat();desenharAbas();if(foco)abas.querySelector('[aria-selected="true"]')?.focus();};
-    acao("Nova conversa","nova",()=>{const c=novaConversa();conversas.push(c);ativar(c);ta.focus();});
-    acao("Renomear conversa","renomear",()=>{const nome=window.prompt("Nome da conversa",conversaAtual.titulo);if(nome?.trim()){conversaAtual.titulo=nome.trim().slice(0,60);salvarConversas();desenharAbas();}});
-    const excluir=acao("Excluir conversa","excluir",()=>{if(msgs.some(m=>m.pending)||!window.confirm("Excluir esta conversa do navegador?"))return;const i=conversas.indexOf(conversaAtual);conversas.splice(i,1);if(!conversas.length)conversas.push(novaConversa());ativar(conversas[Math.min(i,conversas.length-1)]);});
+    const dialogo=el("dialog","conversation-dialog"),formDialogo=el("form"),tituloDialogo=el("h2"),descricaoDialogo=el("p"),campoDialogo=el("label",null,"Nome da conversa"),nomeDialogo=el("input"),botoesDialogo=el("div","conversation-dialog-actions"),cancelarDialogo=el("button",null,"Cancelar"),confirmarDialogo=el("button","confirm");
+    tituloDialogo.id="conversation-dialog-title";descricaoDialogo.id="conversation-dialog-description";dialogo.setAttribute("aria-labelledby",tituloDialogo.id);dialogo.setAttribute("aria-describedby",descricaoDialogo.id);nomeDialogo.maxLength=60;nomeDialogo.placeholder="Ex.: Cancelamento de entrada";campoDialogo.appendChild(nomeDialogo);cancelarDialogo.type="button";confirmarDialogo.type="submit";botoesDialogo.append(cancelarDialogo,confirmarDialogo);formDialogo.append(tituloDialogo,descricaoDialogo,campoDialogo,botoesDialogo);dialogo.appendChild(formDialogo);card.appendChild(dialogo);
+    let modoDialogo="",alvoDialogo=null;
+    const fecharDialogo=()=>{if(typeof dialogo.close==="function")dialogo.close();else dialogo.removeAttribute("open");};
+    const abrirDialogo=modo=>{modoDialogo=modo;alvoDialogo=conversaAtual;const excluirModo=modo==="excluir";tituloDialogo.textContent=modo==="nova"?"Nova conversa":excluirModo?"Excluir conversa":"Renomear conversa";descricaoDialogo.textContent=modo==="nova"?"Dê um nome à conversa ou deixe em branco para usar a primeira pergunta.":excluirModo?`Excluir “${alvoDialogo.titulo}” deste navegador?`:"Atualize o nome da aba da conversa.";campoDialogo.hidden=excluirModo;nomeDialogo.required=modo==="renomear";nomeDialogo.value=modo==="renomear"?alvoDialogo.titulo:"";confirmarDialogo.textContent=modo==="nova"?"Criar conversa":excluirModo?"Excluir":"Salvar nome";confirmarDialogo.classList.toggle("danger",excluirModo);if(typeof dialogo.showModal==="function")dialogo.showModal();else dialogo.setAttribute("open","");if(excluirModo)cancelarDialogo.focus();else{nomeDialogo.focus();nomeDialogo.select();}};
+    cancelarDialogo.onclick=fecharDialogo;
+    formDialogo.onsubmit=e=>{e.preventDefault();const nome=nomeDialogo.value.trim().slice(0,60);if(modoDialogo==="nova"){const c=novaConversa();if(nome)c.titulo=nome;conversas.push(c);ativar(c);fecharDialogo();ta.focus();}else if(modoDialogo==="renomear"){if(!nome){nomeDialogo.focus();return;}alvoDialogo.titulo=nome;salvarConversas();desenharAbas();fecharDialogo();}else if(modoDialogo==="excluir"){const i=conversas.indexOf(alvoDialogo);if(i<0||alvoDialogo.mensagens.some(m=>m.pending))return;conversas.splice(i,1);if(!conversas.length)conversas.push(novaConversa());ativar(conversas[Math.min(i,conversas.length-1)]);fecharDialogo();}};
+    acao("Nova conversa","nova",()=>abrirDialogo("nova"));
+    acao("Renomear conversa","renomear",()=>abrirDialogo("renomear"));
+    const excluir=acao("Excluir conversa","excluir",()=>{if(!msgs.some(m=>m.pending))abrirDialogo("excluir");});
     function desenharAbas(){abas.replaceChildren();conversas.forEach((c,i)=>{const tab=el("button","conversation-tab",c.titulo);tab.type="button";tab.id="conversation-tab-"+c.id;tab.title=c.titulo;tab.setAttribute("role","tab");tab.setAttribute("aria-controls",painel.id);tab.setAttribute("aria-selected",String(c===conversaAtual));tab.tabIndex=c===conversaAtual?0:-1;tab.onclick=()=>ativar(c);tab.onkeydown=e=>{let j;if(e.key==="ArrowRight")j=(i+1)%conversas.length;else if(e.key==="ArrowLeft")j=(i+conversas.length-1)%conversas.length;else if(e.key==="Home")j=0;else if(e.key==="End")j=conversas.length-1;else return;e.preventDefault();ativar(conversas[j],true);};abas.appendChild(tab);});painel.setAttribute("aria-labelledby","conversation-tab-"+conversaAtual.id);excluir.disabled=msgs.some(m=>m.pending);aviso.textContent=armazenamentoOk?"":"Não foi possível salvar o histórico neste navegador.";}
     atualizarAbas=desenharAbas;navega.append(abas,acoes);card.appendChild(navega);card.appendChild(aviso);
     box.setAttribute("aria-live","polite");box.setAttribute("aria-label","Conversa com o assistente");box.setAttribute("role","log");
@@ -580,7 +607,7 @@ main.wrap:has(.assistant-page){display:flex;flex:1;min-height:0;max-width:none;p
       msgs.forEach(m=>{
         if(m.pending){const loading=el("div","assistant-loading"),mark=el("span","assistant-loading-mark"),image=document.createElement("img");mark.appendChild(image);image.src="favicon-sig2000.png";image.alt="";mark.setAttribute("aria-hidden","true");loading.appendChild(mark);loading.appendChild(el("span","assistant-loading-text","Preparando resposta…"));loading.setAttribute("role","status");box.appendChild(loading);return;}
         const mensagem=el("div","chat-message "+m.r),d=el("div","bub "+m.r+(m.enter?" chat-enter":""));
-        if(m.r==="a"){const autor=el("div","chat-speaker"),selo=el("span","chat-speaker-mark","IA");selo.setAttribute("aria-hidden","true");autor.append(selo,el("span",null,"Assistente SIG2000"));mensagem.appendChild(autor);}
+        if(m.r==="a"){const autor=el("div","chat-speaker"),selo=el("span","chat-speaker-mark");autor.setAttribute("role","img");autor.setAttribute("aria-label","Assistente SIG2000");selo.setAttribute("aria-hidden","true");selo.appendChild(estrelaChat());autor.appendChild(selo);mensagem.appendChild(autor);}
         if(m.r==="a")escreverResposta(d,m.t);else d.textContent=m.t;
         mensagem.appendChild(d);
         const fontes=el("div","chat-sources");
