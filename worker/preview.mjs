@@ -1,11 +1,14 @@
 import { createServer } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import worker from "./src/index.js";
 
 // Prévia somente de leitura. Usa o SQLite local quando ele existe.
 const dbPath = process.env.SIG2000_DB_PATH || fileURLToPath(new URL("../instance/sig2000-knowledge.sqlite3", import.meta.url));
 const apiBase = (process.env.SIG2000_API_BASE || "").replace(/\/+$/, "");
+const varsPath = fileURLToPath(new URL("./.dev.vars", import.meta.url));
+const devVars = existsSync(varsPath) ? readFileSync(varsPath, "utf8") : "";
+const adminToken = process.env.ADMIN_TOKEN || devVars.match(/^ADMIN_TOKEN\s*=\s*(.*)$/m)?.[1]?.trim().replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_, d, s) => d ?? s) || "";
 let sqlite;
 if (!apiBase && existsSync(dbPath)) {
   const { DatabaseSync } = await import("node:sqlite");
@@ -34,6 +37,17 @@ const base = "http://127.0.0.1:" + port;
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, base);
+    if (url.pathname === "/api/admin/verify" && req.method === "POST") {
+      const supplied = req.headers.authorization || "";
+      const valid = Boolean(adminToken) && supplied === `Bearer ${adminToken}`;
+      res.writeHead(valid ? 200 : 401, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": req.headers.origin === "null" ? "null" : base });
+      res.end(JSON.stringify(valid ? { ok: true } : { error: "Senha administrativa incorreta." }));
+      return;
+    }
+    if (req.method === "OPTIONS" && url.pathname.startsWith("/api/")) {
+      res.writeHead(204, { "Access-Control-Allow-Origin": req.headers.origin === "null" ? "null" : base, "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "600", Vary: "Origin" }).end();
+      return;
+    }
     if (!(url.pathname === "/mcp" || url.pathname.startsWith("/api/knowledge/"))) {
       res.writeHead(404).end();
       return;
@@ -46,7 +60,9 @@ createServer(async (req, res) => {
       ...(body.length ? { body } : {}),
     });
     const response = await worker.fetch(request, { DB });
-    res.writeHead(response.status, Object.fromEntries(response.headers));
+    const headers = Object.fromEntries(response.headers);
+    if (req.headers.origin === "null") headers["Access-Control-Allow-Origin"] = "null";
+    res.writeHead(response.status, headers);
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch {
     res.writeHead(500).end("Não foi possível consultar a prévia.");

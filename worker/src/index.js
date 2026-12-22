@@ -143,6 +143,12 @@ async function handle(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
 
+  if (request.method === "POST" && path === "/api/admin/verify") {
+    return hasAdminAccess(request, env)
+      ? json({ ok: true }, 200, origin)
+      : error("Senha administrativa incorreta.", 401, origin);
+  }
+
   if (request.method === "POST" && path === "/api/knowledge/answer") {
     let payload;
     try { payload = await request.json(); }
