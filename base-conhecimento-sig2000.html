@@ -353,8 +353,9 @@ main.wrap:has(.assistant-page){display:flex;flex:1;min-height:0;max-width:none;p
 .chat-window-sparkle,.chat-speaker-mark{display:grid;place-items:center;background:#10264b;color:#ffca25;flex:none}
 .chat-window-sparkle{width:30px;height:30px;background:transparent;color:#ce9000;border:0}.chat-window-sparkle svg{width:25px;height:25px}
 .chat-message.a{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:7px 10px}
-.chat-speaker{grid-column:1;grid-row:1;display:block}
-.chat-speaker-mark{width:28px;height:28px;border-radius:9px}.chat-speaker-mark svg{width:17px;height:17px}
+.chat-message.u{display:flex;align-items:flex-end}
+.chat-speaker{grid-column:1;grid-row:1;display:grid;width:30px;height:30px;place-items:center;padding:1px;border:1px solid #e6c878;border-radius:9px;background:#fff7df;box-shadow:0 2px 5px #10264b12}
+.chat-speaker-mark{width:24px;height:24px;border-radius:7px;background:#10264b;color:#ffca25;box-shadow:0 1px 3px #10264b30}.chat-speaker-mark svg{width:15px;height:15px}
 .chat-message.a>.bub,.chat-message.a>.chat-sources{grid-column:2}
 .conversation-action{position:relative}
 .conversation-action[data-tooltip]:is(:hover,:focus-visible):after{content:attr(data-tooltip);position:absolute;z-index:12;top:calc(100% + 8px);right:0;padding:6px 9px;border-radius:7px;background:#10264b;color:#fff;font:600 .74rem/1.3 system-ui,"Segoe UI",sans-serif;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px #10264b30}
