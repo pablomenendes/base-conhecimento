@@ -53,3 +53,15 @@ As rotas fazem parte do Worker existente. Após publicar o Worker, o endereço M
 O assistente do site consulta a API de busca e recupera os tutoriais encontrados. Quando não há um modelo de IA disponível no navegador, mostra trechos dos registros e links para os tutoriais. Se a API estiver indisponível, usa a busca local do site.
 
 O fluxo `Publicar API e MCP` publica o Worker quando o segredo `CLOUDFLARE_API_TOKEN` está disponível no GitHub. Sem ele, a etapa de publicação é ignorada e o fluxo registra um aviso. O GitHub Pages é publicado pelo fluxo separado do site.
+
+## Respostas com Workers AI no plano Free
+
+O assistente pode gerar respostas a partir de até três tutoriais usando `@cf/meta/llama-3.1-8b-instruct-fp8-fast`. A geração está habilitada após a confirmação do plano Free. Quando a IA não está disponível, o site continua mostrando os trechos da busca.
+
+Antes de habilitar a geração, confirme no painel Cloudflare que a conta usa **Workers Free** e que não há cobrança de Workers AI por créditos ou plano pago. O plano Free inclui 10.000 Neurons por dia e falha ao atingir a cota. No plano Paid, o excedente pode ser cobrado. A quantidade de consultas varia conforme o tamanho do texto.
+
+Somente após essa confirmação, altere `WORKERS_AI_FREE_CONFIRMED` para `true` em `worker/wrangler.jsonc` e publique o Worker. A variável registra a confirmação manual e não consulta o plano da conta. Não habilite em uma conta paga se o objetivo for evitar cobranças adicionais.
+
+Para executar os testes sem consumir Neurons, use `npm test` na pasta `worker`. Os testes usam uma IA simulada. A prévia local também não chama o modelo por padrão.
+
+Consulte os [preços e limites oficiais](https://developers.cloudflare.com/workers-ai/platform/pricing/) antes de habilitar o serviço.

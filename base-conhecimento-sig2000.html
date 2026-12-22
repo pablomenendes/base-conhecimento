@@ -471,15 +471,19 @@ h1{font-size:2.1rem;letter-spacing:-.045em}.sub{color:var(--muted)}h2{font-size:
     const remotos=await consultarApi(q),locais=loc.map(id=>dados.find(d=>d.id===id)).filter(Boolean),docs=remotos.length?remotos:locais;
     if(remotos.length)loc=remotos.map(d=>d.id);
     const orientacao=orientarPorTrecho(q,docs);
-    try{
-      const sm=window.claude?await claude.use("sample"):null;
-      if(sm&&docs.length){
-        const contexto=docs.map(d=>JSON.stringify({id:d.id,titulo:d.titulo,modulo:d.modulo||d.mod,tipo:d.tipo,secoes:secoesConsulta(d)})).join("\n");
-        const r=await sm([{role:"user",content:PROMPT+"\n\nBASE:\n"+contexto+"\n\nPERGUNTA: "+q}],{cache:false});
-        let j=null;try{j=JSON.parse(r.text.slice(r.text.indexOf("{"),r.text.lastIndexOf("}")+1));}catch(e){}
-        if(j&&j.resposta)return fim(String(j.resposta),Array.isArray(j.ids)?j.ids:loc);
-      }
-    }catch(e){}
+    if(API_BASE&&remotos.length){
+      try{
+        const resposta=await fetch(apiUrl("/api/knowledge/answer"),{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({pergunta:q.slice(0,500)}),signal:AbortSignal.timeout(30000)
+        });
+        if(resposta.ok){
+          const resultado=await resposta.json();
+          if(typeof resultado.resposta==="string"&&resultado.resposta.trim())
+            return fim(resultado.resposta,Array.isArray(resultado.fontes)?resultado.fontes.map(f=>f.id):loc);
+        }
+      }catch(e){}
+    }
     fim(orientacao|| (loc.length?"Estes registros podem ajudar:":"Não achei nada parecido na base. Tente usar palavras da mensagem de erro ou o número do menu."),loc);
   }
 

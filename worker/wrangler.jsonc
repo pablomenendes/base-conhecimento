@@ -5,7 +5,9 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "ai": { "binding": "AI" },
   "vars": {
+    "WORKERS_AI_FREE_CONFIRMED": "true",
     "CORS_ORIGIN": "https://pablomenendes.github.io"
   },
   "d1_databases": [

@@ -1,5 +1,6 @@
 import { buscarConteudos, carregarConhecimento } from "./knowledge.js";
 import { mcpHttp } from "./mcp.js";
+import { responderComIA } from "./answer.js";
 
 const DEFAULT_MODULES = [
   "Clientes",
@@ -141,6 +142,18 @@ async function handle(request, env) {
   const origin = allowedOrigin(request, env);
   const url = new URL(request.url);
   const path = url.pathname;
+
+  if (request.method === "POST" && path === "/api/knowledge/answer") {
+    let payload;
+    try { payload = await request.json(); }
+    catch { return error("JSON inválido.", 400, origin); }
+    try {
+      const result = await responderComIA(payload?.pergunta, env);
+      return json(result.body, result.status, origin);
+    } catch {
+      return error("Não foi possível consultar a base.", 503, origin);
+    }
+  }
 
   if (path === "/mcp") {
     const caller = request.headers.get("Origin");

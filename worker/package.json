@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "preview:local": "node preview.mjs"
+    "preview:local": "node preview.mjs",
+    "test": "node --test test/*.test.mjs"
   }
 }
