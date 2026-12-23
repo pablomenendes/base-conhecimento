@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Base de conhecimento SIG2000</title>
+<meta name="description" content="Guias práticos e soluções para as rotinas do SIG2000: procedimentos por menu, mensagens de erro e assistente de dúvidas.">
+<meta property="og:title" content="Base de conhecimento SIG2000">
+<meta property="og:description" content="Guias práticos e soluções para as rotinas do SIG2000, organizados por módulo e menu.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#1b3667">
 <link rel="icon" type="image/png" href="favicon-sig2000.png">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -424,7 +429,7 @@ main.wrap:has(.assistant-page){display:flex;flex:1;min-height:0;max-width:none;p
 <section class="site-login" id="site-login" aria-labelledby="site-login-title" hidden>
   <form class="site-login-card" id="site-login-form">
     <div class="site-login-brand"><img src="logo-sig2000-branca.webp" alt=""><span>BASE DE<br>CONHECIMENTO</span></div>
-    <h1 id="site-login-title">Acesso SIG 2000</h1><p>Insira sua senha administrativa para continuar.</p>
+    <h1 id="site-login-title">Acesso SIG 2000</h1><p>Entre com a senha administrativa para alterar informações e usar o assistente, ou continue somente para leitura.</p>
     <label for="site-login-password">Senha</label><input id="site-login-password" type="password" autocomplete="current-password" placeholder="Digite sua senha" required>
     <button class="site-login-submit" type="submit">ENTRAR</button><button class="site-login-guest" id="site-login-guest" type="button">Entrar sem login · somente leitura</button><p class="site-login-status" id="site-login-status" role="status" aria-live="polite"></p>
     <p class="site-login-foot">No acesso sem login, você pode consultar os conteúdos. O assistente e as alterações exigem login.</p>
@@ -539,7 +544,7 @@ main.wrap:has(.assistant-page){display:flex;flex:1;min-height:0;max-width:none;p
     q.oninput=fill;q.onkeydown=e=>{if(e.key==="Enter"){const primeiro=results.querySelector("a");if(primeiro)location.hash=primeiro.hash;}};f.appendChild(hero);
     const head=el("div","section-heading"),headcopy=el("div");headcopy.appendChild(el("h2",null,"Explore por módulo"));headcopy.appendChild(el("p",null,"Acesse os guias e as soluções de cada área do sistema."));head.appendChild(headcopy);head.appendChild(el("span","section-count",dados.length+" conteúdos disponíveis"));f.appendChild(head);
     const c=el("div","cards"),w=link("card wide","#assistente");w.appendChild(el("strong",null,"Assistente de dúvidas"));w.appendChild(el("span",null,"Descreva o que aconteceu e encontre os conteúdos que podem ajudar."));c.appendChild(w);
-    MODS.forEach((m,i)=>{const a=link("card module-card","#"+m[0]),top=el("div","module-card-top"),symbol=el("span","module-card-symbol",String(i+1).padStart(2,"0")),arrow=el("span","module-card-arrow","↗"),guia=qtd(m[0],"guia"),erro=qtd(m[0],"erro"),counts=el("div","module-card-counts");a.appendChild(top);top.appendChild(symbol);top.appendChild(arrow);a.appendChild(el("strong","module-card-title",m[1]));counts.appendChild(el("span","module-count",cont(guia,"guia","guias")));counts.appendChild(el("span","module-count",cont(erro,"erro","erros")));a.appendChild(counts);c.appendChild(a);});
+    MODS.forEach((m,i)=>{const a=link("card module-card","#"+m[0]),top=el("div","module-card-top"),symbol=el("span","module-card-symbol",String(i+1).padStart(2,"0")),arrow=el("span","module-card-arrow","↗"),guia=qtd(m[0],"guia"),erro=qtd(m[0],"erro"),counts=el("div","module-card-counts");a.appendChild(top);top.appendChild(symbol);top.appendChild(arrow);a.appendChild(el("strong","module-card-title",m[1]));counts.appendChild(el("span","module-count",cont(guia,"guia","guias")));counts.appendChild(el("span","module-count",cont(erro,"erro","erros")));if(!guia&&!erro)counts.appendChild(el("span","module-count","Em breve"));a.appendChild(counts);c.appendChild(a);});
     f.appendChild(c);
     const highlights=el("section","home-highlights"),popular=el("section","home-highlight-panel"),recent=el("section","home-highlight-panel"),popularList=el("div","home-highlight-list"),recentList=el("div","home-highlight-list"),accessos=lerAcessos();
     const topAcessos=Object.entries(accessos).map(([id,v])=>({d:dados.find(x=>x.id===id),count:Number(v?.count)||0})).filter(x=>x.d&&x.count>0).sort((a,b)=>b.count-a.count).slice(0,4);
@@ -547,6 +552,8 @@ main.wrap:has(.assistant-page){display:flex;flex:1;min-height:0;max-width:none;p
     const recentes=dados.map(d=>({d,date:dataAtualizacao(d)})).filter(x=>formatarData(x.date)).sort((a,b)=>new Date(b.date).getTime()-new Date(a.date).getTime()).slice(0,4);
     recent.appendChild(el("h2",null,"Atualizados recentemente"));if(recentes.length)recentes.forEach(({d,date})=>{const row=linha(d,"");row.classList.add("home-highlight-row");row.appendChild(el("span","home-highlight-date","Atualizado em "+formatarData(date)));recentList.appendChild(row);});else recentList.appendChild(el("p","home-highlight-empty","Os conteúdos aparecerão aqui após serem salvos com as datas automáticas."));recent.appendChild(recentList);highlights.appendChild(popular);highlights.appendChild(recent);f.appendChild(highlights);
     const versionNote=el("aside","home-version-note");versionNote.appendChild(el("strong",null,"Material de apoio complementar"));versionNote.appendChild(el("span",null,"Quando um fluxo mudar, confirme o procedimento com a base oficial do SIG2000."));f.appendChild(versionNote);return f;};
+
+  V.naoEncontrado=()=>{const f=document.createDocumentFragment(),box=el("section","empty");box.appendChild(el("h2",null,"Conteúdo não encontrado"));box.appendChild(el("p",null,"O link pode estar desatualizado ou o conteúdo foi removido."));const voltar=link("btn primary","#inicio");voltar.textContent="Voltar ao início";box.appendChild(voltar);f.appendChild(box);return f;};
 
   V.modulo=s=>{const f=document.createDocumentFragment(),c=el("div","cards");
     f.appendChild(crumb([["Início","#inicio"],[nome(s)]]));f.appendChild(el("h2",null,nome(s)));
@@ -769,16 +776,20 @@ setTimeout(()=>location.reload(),600);}catch(e){status.textContent="Não foi pos
     f.appendChild(page);return f;};
 
   let rotaAnterior=location.hash&&!location.hash.startsWith("#novo")&&!location.hash.startsWith("#editar-")?location.hash:"#inicio",hashAtual=location.hash||"#inicio",editorAlterado=false,editorSalvando=false,removerAvisoEditor=null;
-  function render(){
+  function render(preservarEstado=false){
     pintarChat=null;chatEnviar=null;atualizarAbas=null;let h=location.hash.slice(1)||"inicio";if(somenteLeitura&&(h==="novo"||h.startsWith("novo?")||h.startsWith("editar-"))){history.replaceState(history.state,"",location.pathname+location.search+"#inicio");h="inicio";}let v=null,m;
     if(h==="assistente")v=V.chat();
     else if(h==="menus-erp")v=V.menusERP();
     else if(h==="novo"||h.startsWith("novo?")){const params=new URLSearchParams(h.includes("?")?h.slice(h.indexOf("?")+1):"");v=V.novo("",params.get("mod")||undefined,params.get("tipo")||undefined,params.get("menu")||"",params.get("titulo")||"");}
     else if(h.startsWith("editar-"))v=V.novo(h.slice(7));
     else if(MODS.some(x=>x[0]===h))v=V.modulo(h);
-    else if((m=h.match(/^([a-z]+)-(guias|erros)$/))&&MODS.some(x=>x[0]===m[1]))v=V.lista(m[1],m[2]==="guias"?"guia":"erro");
+    else if((m=h.match(/^([a-z0-9]+)-(guias|erros)$/))&&MODS.some(x=>x[0]===m[1]))v=V.lista(m[1],m[2]==="guias"?"guia":"erro");
     else if(/^r-/.test(h)){const d=dados.find(x=>x.id===h.slice(2));if(d)v=V.registro(d);}
-    app.innerHTML="";app.appendChild(v||V.inicio());const reg=h.startsWith("r-")?dados.find(d=>"r-"+d.id===h):null,mod=reg?reg.slug:((h.match(/^([a-z]+)(?:-|$)/)||[])[1]||""),route=h.startsWith("editar-")||h==="novo"||h.startsWith("novo?mod=")?"novo":h;document.querySelectorAll(".side-link").forEach(a=>{const active=a.getAttribute("href")==="#"+route||Boolean(mod&&a.getAttribute("href")==="#"+mod);a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});window.scrollTo(0,0);
+    else if(h==="inicio")v=V.inicio();
+    else v=V.naoEncontrado();
+    const ativo=preservarEstado?document.activeElement:null,estadoCampo=ativo&&app.contains(ativo)&&/^(INPUT|TEXTAREA|SELECT)$/.test(ativo.tagName)?{rotulo:ativo.getAttribute("aria-label")||ativo.placeholder||"",tipo:ativo.type||"",valor:ativo.value,inicio:ativo.selectionStart,fim:ativo.selectionEnd}:null,rolagem=preservarEstado?window.scrollY:0;
+    app.innerHTML="";app.appendChild(v||V.inicio());const reg=h.startsWith("r-")?dados.find(d=>"r-"+d.id===h):null,mod=reg?reg.slug:((h.match(/^([a-z0-9]+)(?:-|$)/)||[])[1]||""),route=h.startsWith("editar-")||h==="novo"||h.startsWith("novo?mod=")?"novo":h;document.querySelectorAll(".side-link").forEach(a=>{const active=a.getAttribute("href")==="#"+route||Boolean(mod&&a.getAttribute("href")==="#"+mod);a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+    if(preservarEstado){window.scrollTo(0,rolagem);if(estadoCampo){const campo=[...app.querySelectorAll("input,textarea,select")].find(x=>(x.getAttribute("aria-label")||x.placeholder||"")===estadoCampo.rotulo&&(x.type||"")===estadoCampo.tipo);if(campo){campo.value=estadoCampo.valor;campo.dispatchEvent(new Event("input",{bubbles:true}));campo.focus();try{campo.setSelectionRange(estadoCampo.inicio,estadoCampo.fim);}catch(e){}}}}else window.scrollTo(0,0);
   }
   const raiz=document.documentElement,bc=document.getElementById("t-claro"),be=document.getElementById("t-escuro");
   const aplicar=(t,salvar)=>{raiz.setAttribute("data-theme",t);bc.setAttribute("aria-pressed",String(t==="light"));be.setAttribute("aria-pressed",String(t==="dark"));if(salvar){try{localStorage.setItem("sig2000-tema",t);}catch(e){}}};
@@ -786,7 +797,7 @@ setTimeout(()=>location.reload(),600);}catch(e){status.textContent="Não foi pos
   if(ini!=="light"&&ini!=="dark")ini=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
   aplicar(ini,false);
   bc.onclick=()=>aplicar("light",true);be.onclick=()=>aplicar("dark",true);
-  window.addEventListener("hashchange",()=>{const atual=location.hash||"#inicio";if(atual!==hashAtual&&editorSalvando){history.replaceState(history.state,"",hashAtual);return;}if(atual!==hashAtual&&editorAlterado){if(!window.confirm("Há conteúdo não salvo. Deseja sair e descartar as alterações?")){history.replaceState(history.state,"",hashAtual);return;}editorAlterado=false;}if(removerAvisoEditor){removerAvisoEditor();removerAvisoEditor=null;}hashAtual=atual;if(!atual.startsWith("#novo")&&!atual.startsWith("#editar-"))rotaAnterior=atual;render();});render();carregarBanco().finally(()=>{pintarNavModulos();const atual=location.hash||"#inicio",editorAberto=atual.startsWith("#novo")||atual.startsWith("#editar-");if(!editorAberto||!editorAlterado)render();});
+  window.addEventListener("hashchange",()=>{const atual=location.hash||"#inicio";if(atual!==hashAtual&&editorSalvando){history.replaceState(history.state,"",hashAtual);return;}if(atual!==hashAtual&&editorAlterado){if(!window.confirm("Há conteúdo não salvo. Deseja sair e descartar as alterações?")){history.replaceState(history.state,"",hashAtual);return;}editorAlterado=false;}if(removerAvisoEditor){removerAvisoEditor();removerAvisoEditor=null;}hashAtual=atual;if(!atual.startsWith("#novo")&&!atual.startsWith("#editar-"))rotaAnterior=atual;render();});render();carregarBanco().finally(()=>{pintarNavModulos();const atual=location.hash||"#inicio",editorAberto=atual.startsWith("#novo")||atual.startsWith("#editar-");if(!editorAberto||!editorAlterado)render(true);});
 })();
 </script>
 </body>

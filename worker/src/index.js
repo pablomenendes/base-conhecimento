@@ -39,6 +39,24 @@ function hasAdminAccess(request, env) {
   return Boolean(env.ADMIN_TOKEN) && supplied === `Bearer ${env.ADMIN_TOKEN}`;
 }
 
+async function limiteExcedido(limiter, request) {
+  if (!limiter || typeof limiter.limit !== "function") return false;
+  try {
+    const ip = request.headers.get("CF-Connecting-IP") || "sem-ip";
+    const { success } = await limiter.limit({ key: ip });
+    return !success;
+  } catch {
+    return false;
+  }
+}
+
+async function negarAdmin(request, env, origin) {
+  if (await limiteExcedido(env.AUTH_RATE_LIMITER, request)) {
+    return error("Muitas tentativas de acesso. Aguarde um minuto e tente novamente.", 429, origin);
+  }
+  return error("Senha administrativa incorreta.", 401, origin);
+}
+
 async function readJson(request) {
   const declaredSize = Number(request.headers.get("Content-Length") || 0);
   if (declaredSize > MAX_BODY_BYTES) throw new HttpError("Envio excede 50 MB.", 413);
@@ -63,6 +81,9 @@ class HttpError extends Error {
 function cleanContents(value, allowedModules) {
   if (!Array.isArray(value) || value.length > 10_000) {
     throw new HttpError("contents deve ser uma lista com até 10.000 registros.", 400);
+  }
+  if (!value.length) {
+    throw new HttpError("A lista de conteúdos está vazia. Nada foi alterado, para proteger a base de uma exclusão acidental.", 400);
   }
   const seenIds = new Set();
   return value.map((input) => {
@@ -102,7 +123,7 @@ function cleanContents(value, allowedModules) {
 }
 
 async function writeContents(request, env, origin, replace) {
-  if (!hasAdminAccess(request, env)) return error("Senha administrativa incorreta.", 401, origin);
+  if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
   try {
     const payload = await readJson(request);
     const customModules = await env.DB.prepare("SELECT name FROM knowledge_modules").all();
@@ -146,10 +167,13 @@ async function handle(request, env) {
   if (request.method === "POST" && path === "/api/admin/verify") {
     return hasAdminAccess(request, env)
       ? json({ ok: true }, 200, origin)
-      : error("Senha administrativa incorreta.", 401, origin);
+      : negarAdmin(request, env, origin);
   }
 
   if (request.method === "POST" && path === "/api/knowledge/answer") {
+    if (await limiteExcedido(env.AI_RATE_LIMITER, request)) {
+      return error("Muitas perguntas em pouco tempo. Aguarde um minuto e tente novamente.", 429, origin);
+    }
     let payload;
     try { payload = await request.json(); }
     catch { return error("JSON inválido.", 400, origin); }
@@ -232,7 +256,7 @@ async function handle(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/modules") {
-    if (!hasAdminAccess(request, env)) return error("Senha administrativa incorreta.", 401, origin);
+    if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
     try {
       const item = await readJson(request);
       const slug = item?.slug;
@@ -263,7 +287,7 @@ async function handle(request, env) {
     return writeContents(request, env, origin, true);
   }
   if (request.method === "DELETE" && path.startsWith("/api/item/")) {
-    if (!hasAdminAccess(request, env)) return error("Senha administrativa incorreta.", 401, origin);
+    if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
     const id = decodeURIComponent(path.slice("/api/item/".length));
     if (!id.startsWith("custom-") || id.length > 100) return error("ID inválido.", 400, origin);
     try {
