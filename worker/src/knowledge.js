@@ -2,12 +2,47 @@ import "../../base-conhecimento-dados.js";
 
 const SITE = "https://pablomenendes.github.io/base-conhecimento/";
 const DEFAULT_MODULES = ["Clientes", "Compras", "Produtos", "Financeiro", "Vendas", "Gerencial", "NF-e"];
-const STOP = new Set("a ao aos as o os de da das do dos e em no nos na nas um uma para por com como que qual quais meu minha eu se ser esta esse essa isso menu modulo sig2000".split(" "));
+const STOP = new Set("a ao aos as o os de da das do dos e em no nos na nas um uma para por com como que qual quais meu minha eu se ser esta esse essa isso sem nao menu modulo sig2000".split(" "));
+// Mesmos grupos de sinônimos da busca local do site, para o assistente
+// encontrar o mesmo que a busca da página inicial encontra.
+const GRUPOS_BUSCA = [
+  ["preco", "valor", "valores", "custo", "custos"],
+  ["produto", "produtos", "mercadoria", "mercadorias", "item", "itens"],
+  ["nota", "nfe", "nf", "fiscal", "fiscais"],
+  ["erro", "erros", "falha", "falhas", "problema", "problemas", "mensagem", "mensagens"],
+  ["cancelar", "cancela", "cancelei", "cancelado", "cancelada", "cancelamento", "estornar", "estorno", "desfazer"],
+  ["alterar", "alteracao", "alteracoes", "mudar", "mudanca", "editar", "edicao", "atualizar", "atualizacao"],
+  ["cadastrar", "cadastro", "cadastramento", "incluir", "inclusao", "criar", "novo", "nova"],
+  ["acessar", "acesso", "abrir", "entrar", "localizar", "encontrar", "buscar", "procurar"],
+  ["compra", "compras", "entrada", "entradas", "receber", "recebimento"],
+  ["venda", "vendas", "saida", "saidas", "faturar", "faturamento"],
+  ["devolucao", "devolver", "devolvida", "devolvido", "devolucoes"],
+  ["download", "baixar", "exportar"],
+];
+const SINONIMOS = new Map();
+for (const grupo of GRUPOS_BUSCA) for (const termo of grupo) SINONIMOS.set(termo, grupo);
 const normalizar = value => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const palavras = value => normalizar(value).match(/[a-z0-9]+/g) || [];
 const numero = d => String(d.menu || String(d.titulo || "").match(/^\s*(\d+)\s*[–-]/)?.[1] || "");
-const raiz = t => t.length < 6 ? t : t.replace(/(amentos?|imentos?|acoes|acao|adoras?|adores?|adas?|ados?|idas?|idos?|ando|endo|indo|ar|er|ir|s)$/, "") || t;
-const contem = (texto, termo) => palavras(texto).some(p => p.includes(termo) || (termo.length >= 5 && raiz(p) === raiz(termo)));
+const raiz = t => {
+  let x = t;
+  for (const sufixo of ["amentos", "imentos", "amento", "imento", "acoes", "icoes", "acao", "icao", "ando", "endo", "indo", "ados", "idos", "adas", "idas", "ado", "ido", "ada", "ida", "aram", "eram", "iram", "ou", "ei", "ar", "er", "ir", "es", "s"]) {
+    if (x.length - sufixo.length >= 4 && x.endsWith(sufixo)) { x = x.slice(0, -sufixo.length); break; }
+  }
+  return x;
+};
+const canonico = t => {
+  const grupo = SINONIMOS.get(t) || SINONIMOS.get(raiz(t));
+  return grupo ? grupo[0] : raiz(t);
+};
+const equivalentes = t => {
+  const grupo = SINONIMOS.get(t) || SINONIMOS.get(raiz(t)) || [t];
+  return new Set([...grupo, ...grupo.map(raiz), t, raiz(t)]);
+};
+const contemTermo = (campo, eq) => campo.some(p => {
+  const r = raiz(p);
+  return eq.has(p) || eq.has(r) || [...eq].some(x => x.length >= 5 && p.length >= 5 && (p.startsWith(x) || x.startsWith(p)));
+});
 
 function htmlTexto(value) {
   const entidades = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -79,22 +114,49 @@ export function buscarConteudos(registros, { q = "", modulo = "", menu = "", lim
       typeof menu !== "string" || (menu && !/^\d{1,12}$/.test(menu)) ||
       !Number.isInteger(limite) || limite < 1 || limite > 20) throw new Error("Parâmetros de busca inválidos.");
   if (!q.trim() && !modulo.trim() && !menu) throw new Error("Informe uma busca, módulo ou menu.");
-  const termos = [...new Set(palavras(q).filter(t => !STOP.has(t)))];
+  const originais = [...new Set(palavras(q).filter(t => !STOP.has(t) && (t.length > 1 || /^\d+$/.test(t))))];
+  const termos = [...new Set(originais.map(canonico))];
   const frase = normalizar(q).trim();
   return registros.filter(d => (!modulo || normalizar(d.modulo) === normalizar(modulo)) && (!menu || d.menu === menu))
     .map(d => {
-      const titulo = normalizar(d.titulo);
-      const corpo = normalizar(d.secoes.map(s => s.titulo + " " + s.texto).join(" "));
-      let pontos = termos.reduce((n, t) => n + (contem(titulo, t) ? 6 : 0) + (contem(corpo, t) ? 1 : 0), 0);
-      if (frase && titulo.includes(frase)) pontos += 10;
-      if (d.menu && termos.includes(d.menu)) pontos += 12;
-      const trecho = d.secoes.find(s => termos.some(t => contem(s.texto, t))) || d.secoes[0];
+      const titulo = palavras(d.titulo);
+      const moduloPalavras = palavras(d.modulo);
+      const corpoTexto = d.secoes.map(s => s.titulo + " " + s.texto).join(" ");
+      const corpo = palavras(corpoTexto);
+      let pontos = 0, cobertos = 0, noTituloOuMenu = 0;
+      for (const termo of termos) {
+        const eq = equivalentes(termo);
+        const noMenu = Boolean(d.menu) && eq.has(d.menu);
+        const noTitulo = contemTermo(titulo, eq);
+        const noModulo = contemTermo(moduloPalavras, eq);
+        const noCorpo = contemTermo(corpo, eq);
+        if (noMenu || noTitulo || noModulo || noCorpo) cobertos++;
+        if (noMenu || noTitulo) noTituloOuMenu++;
+        if (noMenu) pontos += 18;
+        if (noTitulo) pontos += 12;
+        if (noModulo) pontos += 3;
+        if (noCorpo) pontos += 2;
+      }
+      // Termo exato da pergunta na abertura do conteúdo é sinal forte
+      // de que é esse o registro procurado (ex.: "valor" no guia 533).
+      const abertura = palavras(d.secoes[0]?.texto || "");
+      pontos += originais.filter(t => abertura.includes(t)).length * 3;
+      // Pergunta de procedimento prefere guia; erro só sobe quando a
+      // pergunta fala de erro/falha/mensagem.
+      if (d.tipo === "erro" && !termos.includes("erro")) pontos -= 6;
+      if (termos.length && cobertos === termos.length) pontos += Math.min(termos.length * 3, 12);
+      else pontos -= (termos.length - cobertos) * 2;
+      if (frase.length > 3 && normalizar(d.titulo).includes(frase)) pontos += 18;
+      else if (frase.length > 3 && normalizar(corpoTexto).includes(frase)) pontos += 6;
+      const trecho = d.secoes.find(s => termos.some(t => contemTermo(palavras(s.texto), equivalentes(t)))) || d.secoes[0];
       const texto = trecho?.texto || "";
-      const inicio = termos.map(t => normalizar(texto).indexOf(t)).filter(i => i >= 0).sort((a, b) => a - b)[0] || 0;
+      const inicio = termos.map(t => normalizar(texto).indexOf(t)).filter(x => x >= 0).sort((a, b) => a - b)[0] || 0;
       const corte = Math.max(0, inicio - 100);
-      return { d, pontos, resumo: (corte ? "…" : "") + texto.slice(corte, corte + 350) };
+      return { d, pontos, cobertos, noTituloOuMenu, resumo: (corte ? "…" : "") + texto.slice(corte, corte + 350) };
     })
-    .filter(x => !q.trim() || x.pontos > 0)
+    // Relevância mínima: sem isso, pergunta sem conteúdo correspondente
+    // retornava registros irrelevantes em vez de "não encontrei".
+    .filter(x => !q.trim() || (x.pontos >= 8 && x.cobertos >= Math.ceil(termos.length / 2) && x.noTituloOuMenu > 0))
     .sort((a, b) => b.pontos - a.pontos || a.d.titulo.localeCompare(b.d.titulo, "pt-BR"))
     .slice(0, limite)
     .map(({ d, resumo }) => ({ id: d.id, titulo: d.titulo, modulo: d.modulo, tipo: d.tipo, menu: d.menu, resumo, url: d.url }));

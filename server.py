@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import sqlite3
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +17,7 @@ DB_PATH = Path(os.environ.get("SIG2000_DB_PATH", str(ROOT / "instance" / "sig200
 DB_DIR = DB_PATH.parent
 HOST = os.environ.get("SIG2000_HOST", "0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1")
 PORT = int(os.environ.get("PORT", os.environ.get("SIG2000_PORT", "8000")))
+ADMIN_TOKEN_FIXO = bool(os.environ.get("SIG2000_ADMIN_TOKEN"))
 ADMIN_TOKEN = os.environ.get("SIG2000_ADMIN_TOKEN") or secrets.token_urlsafe(32)
 CORS_ORIGINS = {origin.strip() for origin in os.environ.get("SIG2000_CORS_ORIGIN", "").split(",") if origin.strip()}
 MODULES = {"Clientes", "Compras", "Produtos", "Financeiro", "Vendas", "Gerencial", "NF-e"}
@@ -55,6 +57,8 @@ def connect_db() -> sqlite3.Connection:
 def clean_contents(value: object, allowed_modules: set[str]) -> list[dict]:
     if not isinstance(value, list) or len(value) > 10000:
         raise ValueError("contents deve ser uma lista com até 10.000 registros")
+    if not value:
+        raise ValueError("a lista de conteúdos está vazia; nada foi alterado, para proteger a base de uma exclusão acidental")
     clean = []
     seen_ids = set()
     for row in value:
@@ -81,8 +85,29 @@ def clean_contents(value: object, allowed_modules: set[str]) -> list[dict]:
     return clean
 
 
+FALHAS_AUTH: dict[str, list[float]] = {}
+LIMITE_FALHAS_AUTH = 10
+JANELA_FALHAS_AUTH = 60.0
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SIG2000Knowledge/1.0"
+
+    def autorizado(self) -> bool:
+        """Confere a senha admin e limita tentativas falhas por IP (10/min)."""
+        supplied = self.headers.get("Authorization", "")
+        if hmac.compare_digest(supplied, "Bearer " + ADMIN_TOKEN):
+            return True
+        ip = self.client_address[0] if self.client_address else "sem-ip"
+        agora = time.monotonic()
+        falhas = [t for t in FALHAS_AUTH.get(ip, []) if agora - t < JANELA_FALHAS_AUTH]
+        falhas.append(agora)
+        FALHAS_AUTH[ip] = falhas
+        if len(falhas) > LIMITE_FALHAS_AUTH:
+            self.send_json(429, {"error": "muitas tentativas de acesso; aguarde um minuto e tente novamente"})
+        else:
+            self.send_json(401, {"error": "admin authentication required"})
+        return False
 
     def send_cors_headers(self) -> None:
         origin = self.headers.get("Origin", "")
@@ -148,10 +173,7 @@ class Handler(BaseHTTPRequestHandler):
         if path not in {"/api/contents", "/api/item"}:
             self.send_json(404, {"error": "not found"})
             return
-        supplied = self.headers.get("Authorization", "")
-        expected = "Bearer " + ADMIN_TOKEN
-        if not hmac.compare_digest(supplied, expected):
-            self.send_json(401, {"error": "admin authentication required"})
+        if not self.autorizado():
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -180,9 +202,7 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path != "/api/modules":
             self.send_json(404, {"error": "not found"})
             return
-        supplied = self.headers.get("Authorization", "")
-        if not hmac.compare_digest(supplied, "Bearer " + ADMIN_TOKEN):
-            self.send_json(401, {"error": "admin authentication required"})
+        if not self.autorizado():
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -208,9 +228,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         path = urlparse(self.path).path
         prefix = "/api/item/"
-        supplied = self.headers.get("Authorization", "")
-        if not hmac.compare_digest(supplied, "Bearer " + ADMIN_TOKEN):
-            self.send_json(401, {"error": "admin authentication required"})
+        if not self.autorizado():
             return
         if not path.startswith(prefix):
             self.send_json(404, {"error": "not found"})
@@ -231,6 +249,9 @@ if __name__ == "__main__":
     with connect_db():
         pass
     print(f"Base SIG2000 disponível em http://{HOST}:{PORT}")
-    print("Senha administrativa desta execução: " + ADMIN_TOKEN)
-    print("Defina SIG2000_ADMIN_TOKEN no ambiente para manter uma senha fixa entre reinicializações.")
+    if ADMIN_TOKEN_FIXO:
+        print("Senha administrativa definida por SIG2000_ADMIN_TOKEN (valor não exibido).")
+    else:
+        print("Senha administrativa temporária desta execução: " + ADMIN_TOKEN)
+        print("Defina SIG2000_ADMIN_TOKEN no ambiente para manter uma senha fixa entre reinicializações.")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
