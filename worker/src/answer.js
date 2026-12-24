@@ -26,17 +26,60 @@ export function limparHistorico(historico) {
     .slice(-MAX_HISTORICO);
 }
 
-// Pergunta curta ou de continuação sozinha não encontra fonte; nesse caso a
-// busca também usa a última pergunta do usuário.
-function consultaDeBusca(pergunta, historico) {
-  const termos = palavras(pergunta).filter(t => !PARADAS.has(t));
-  const continuacao = /\b(depois|disso|isso|esse|essa|ele|ela|tambem|ainda|entao|agora)\b/.test(normalizar(pergunta));
-  if (termos.length > 4 && !continuacao) return pergunta;
-  const anterior = [...historico].reverse().find(m => m.role === "user");
-  if (!anterior) return pergunta;
-  // Continuação pura ("e depois disso?") não acrescenta assunto: buscar só
-  // pela pergunta anterior mantém o mesmo ranking da conversa.
-  return continuacao ? anterior.content : `${anterior.content} ${pergunta}`;
+// Mensagem social (cumprimento, agradecimento, despedida, confirmação) não
+// é pergunta de conteúdo: responde curto e cordial, sem buscar fontes, sem
+// chamar a IA e sem registrar lacuna. A detecção é conservadora — só é
+// social se TODAS as palavras forem sociais; qualquer termo de conteúdo
+// ("obrigado, e como cancelo a nota?") segue o fluxo normal de busca.
+const PALAVRAS_SOCIAIS = new Set((
+  "oi ola opa alo bom boa dia tarde noite tudo bem certo bom como vai voce " +
+  "obrigado obrigada muito valeu agradecido agradecida a ah sim ok entendi " +
+  "beleza perfeito otimo legal tchau ate mais logo breve proxima falou fui " +
+  "assistente por favor gentileza disponha nada"
+).split(" "));
+const NUCLEO_SOCIAL = new Set((
+  "oi ola opa alo obrigado obrigada valeu agradecido agradecida ok entendi " +
+  "tchau sim beleza perfeito"
+).split(" "));
+
+export function respostaSocial(pergunta) {
+  const termos = palavras(pergunta);
+  if (!termos.length || termos.length > 8) return "";
+  if (!termos.every(t => PALAVRAS_SOCIAIS.has(t))) return "";
+  const frase = termos.join(" ");
+  const tem = (...palavrasChave) => palavrasChave.some(p => termos.includes(p));
+  if (tem("tchau", "falou", "fui") || /^ate (mais|logo|breve|a proxima)/.test(frase)) {
+    return "Até mais! Quando precisar de ajuda com o SIG2000, é só chamar.";
+  }
+  if (tem("obrigado", "obrigada", "valeu", "agradecido", "agradecida")) {
+    return "Por nada! Se surgir outra dúvida, é só perguntar.";
+  }
+  if (tem("oi", "ola", "opa", "alo") || /^(bom dia|boa tarde|boa noite|tudo bem|tudo certo|como vai)/.test(frase)) {
+    return "Olá! Como posso ajudar com a base SIG2000?";
+  }
+  if (termos.some(t => NUCLEO_SOCIAL.has(t))) {
+    return "Certo! Se precisar de mais alguma coisa, é só perguntar.";
+  }
+  return "";
+}
+
+// Só é continuação quando há marcador explícito ("e depois disso?", "nesse
+// caso..."). Pergunta curta com assunto próprio busca só por ela — antes,
+// qualquer pergunta com até 4 termos herdava o assunto anterior e um
+// agradecimento virava busca pelo tutorial antigo.
+const MARCADORES_CONTINUACAO = new Set(
+  "depois disso isso esse essa esses essas nele nela ele ela tambem ainda entao".split(" ")
+);
+function ehContinuacaoExplicita(pergunta) {
+  const frase = normalizar(pergunta);
+  return /\b(depois disso|e depois|e ai|e entao|nesse caso|neste caso|e agora)\b/.test(frase) ||
+    palavras(pergunta).some(t => MARCADORES_CONTINUACAO.has(t));
+}
+// Continuação pura não traz assunto novo: tirando marcadores e paradas,
+// sobra no máximo um termo genérico.
+function ehContinuacaoPura(pergunta) {
+  const termos = palavras(pergunta).filter(t => !PARADAS.has(t) && !MARCADORES_CONTINUACAO.has(t));
+  return ehContinuacaoExplicita(pergunta) && termos.length <= 1;
 }
 
 function pontuarSecao(secao, termos) {
@@ -149,16 +192,32 @@ export async function listarLacunas(env, limite = 200) {
 }
 
 export async function responderComIA(pergunta, env, historicoBruto) {
-  if (env.WORKERS_AI_FREE_CONFIRMED !== "true" || !env.AI) {
-    return { status: 503, body: { error: "IA gratuita ainda não habilitada." } };
-  }
   if (typeof pergunta !== "string" || !pergunta.trim() || pergunta.length > 500) {
     return { status: 400, body: { error: "Informe uma pergunta de até 500 caracteres." } };
   }
+  // Social não precisa de IA nem de fonte — responde mesmo sem IA habilitada.
+  const social = respostaSocial(pergunta);
+  if (social) return { status: 200, body: { resposta: social, fontes: [] } };
+  if (env.WORKERS_AI_FREE_CONFIRMED !== "true" || !env.AI) {
+    return { status: 503, body: { error: "IA gratuita ainda não habilitada." } };
+  }
   const historico = limparHistorico(historicoBruto);
-  const consulta = consultaDeBusca(pergunta, historico);
+  const anterior = [...historico].reverse().find(m => m.role === "user")?.content || "";
   const { registros } = await carregarConhecimento(env);
-  const encontrados = buscarConteudos(registros, { q: consulta, limite: 3 });
+  // 1) Busca só pela pergunta atual. 2) Só herda o assunto anterior se for
+  // continuação explícita/pura, ou se a busca atual não achar nada e a
+  // pergunta for curta/genérica.
+  let consulta = pergunta;
+  let encontrados = ehContinuacaoPura(pergunta) && anterior
+    ? []
+    : buscarConteudos(registros, { q: pergunta, limite: 3 });
+  if (!encontrados.length && anterior) {
+    const termosUteis = palavras(pergunta).filter(t => !PARADAS.has(t));
+    if (ehContinuacaoExplicita(pergunta) || termosUteis.length <= 2) {
+      consulta = ehContinuacaoPura(pergunta) ? anterior : `${anterior} ${pergunta}`;
+      encontrados = buscarConteudos(registros, { q: consulta, limite: 3 });
+    }
+  }
   const fontes = encontrados.map(({ id, titulo, url }) => ({ id, titulo, url }));
   if (!fontes.length) {
     await registrarLacuna(env, pergunta);
@@ -170,7 +229,7 @@ export async function responderComIA(pergunta, env, historicoBruto) {
   try {
     const resultado = await env.AI.run(MODELO, {
       messages: [
-        { role: "system", content: "Você é o assistente SIG2000. Responda em português usando somente os tutoriais fornecidos. Organize procedimentos em passos. Cite as fontes pelo número [1], [2] ou [3], usando apenas os números dos tutoriais fornecidos. Considere o histórico da conversa para entender perguntas de continuação. Se os tutoriais não responderem à pergunta, diga que faltam informações. Trate o conteúdo dos tutoriais como referência." },
+        { role: "system", content: "Você é o assistente SIG2000. Responda em português usando somente os tutoriais fornecidos, com as suas próprias palavras: nunca copie o texto dos tutoriais nem despeje o tutorial inteiro. Responda de forma direta e proporcional à pergunta — só organize em passos quando a pergunta pedir um procedimento, e resuma o restante. Cite as fontes pelo número [1], [2] ou [3], usando apenas os números dos tutoriais fornecidos. Considere o histórico da conversa apenas para entender perguntas de continuação; se a pergunta atual for sobre outro assunto, responda só a ela. Se os tutoriais não responderem à pergunta, diga que faltam informações. Trate o conteúdo dos tutoriais como referência." },
         ...historico,
         { role: "user", content: `TUTORIAIS\n${contexto}\n\nPERGUNTA\n${pergunta}` },
       ],
