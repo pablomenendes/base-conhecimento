@@ -1,3 +1,5 @@
+// Busca da base de conhecimento usada pela API e pelo assistente.
+// Publicação: push na main em worker/** dispara o workflow "Publicar API e MCP".
 import "../../base-conhecimento-dados.js";
 
 const SITE = "https://pablomenendes.github.io/base-conhecimento/";
