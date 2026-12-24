@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MODELO, limparHistorico, montarContexto, responderComIA, validarCitacoes } from "../src/answer.js";
+import { MODELO, limparHistorico, montarContexto, responderComIA, respostaSocial, validarCitacoes } from "../src/answer.js";
 import { buscarConteudos, carregarConhecimento } from "../src/knowledge.js";
 import worker from "../src/index.js";
 
@@ -209,4 +209,62 @@ test("backup exige admin e exporta conteúdos e módulos", async () => {
   assert.equal(corpo.contents[0].id, "custom-1");
   assert.equal(corpo.modules[0].slug, "estoque2");
   assert.ok(corpo.exportedAt);
+});
+
+test("mensagem social responde curto sem buscar, sem IA e sem lacuna", async () => {
+  const db = bancoFalso();
+  let chamadas = 0;
+  const env = { DB: db, WORKERS_AI_FREE_CONFIRMED: "true", AI: { run: async () => { chamadas++; return { response: "x" }; } } };
+  const historico = [
+    { role: "user", content: "como funciona o calcula reforma tributária?" },
+    { role: "assistant", content: "A configuração define os cálculos de IBS e CBS [1]." },
+  ];
+  for (const mensagem of ["oi", "boa tarde", "obrigado", "a sim, obrigado!", "valeu", "ok", "entendi", "tchau"]) {
+    const result = await responderComIA(mensagem, env, historico);
+    assert.equal(result.status, 200, mensagem);
+    assert.deepEqual(result.body.fontes, [], mensagem);
+    assert.ok(result.body.resposta.length < 120, mensagem);
+    assert.doesNotMatch(result.body.resposta, /reforma|IBS|CBS/i, mensagem);
+  }
+  assert.equal(chamadas, 0);
+  assert.equal(db.lacunas.size, 0);
+  // Social não depende da IA estar habilitada.
+  const semIA = await responderComIA("obrigado!", { DB: db });
+  assert.equal(semIA.status, 200);
+});
+
+test("cumprimento com pergunta de conteúdo segue o fluxo normal", async () => {
+  assert.equal(respostaSocial("obrigado, e como cancelo a nota?"), "");
+  assert.equal(respostaSocial("oi, como cadastro produto?"), "");
+  let chamadas = 0;
+  const env = { DB: bancoFalso(), WORKERS_AI_FREE_CONFIRMED: "true", AI: { run: async () => { chamadas++; return { response: "Use o cadastro de produtos [1]." }; } } };
+  const result = await responderComIA("oi, como cadastro produto?", env);
+  assert.equal(result.status, 200);
+  assert.equal(chamadas, 1);
+  assert.equal(result.body.fontes[0]?.id, "b41-guia");
+});
+
+test("pergunta curta nova não herda o assunto anterior", async () => {
+  let chamada;
+  const env = { DB: bancoFalso(), WORKERS_AI_FREE_CONFIRMED: "true", AI: { run: async (modelo, entrada) => { chamada = entrada; return { response: "Baixe pelo menu da nota [1]." }; } } };
+  const historico = [
+    { role: "user", content: "como mudar o valor do produto?" },
+    { role: "assistant", content: "Use o menu 533 [1]." },
+  ];
+  const result = await responderComIA("baixar xml da nota", env, historico);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.fontes[0]?.id, "b66-guia");
+  // Prompt manda não copiar o tutorial.
+  assert.match(chamada.messages[0].content, /nunca copie/i);
+});
+
+test("continuação genérica sem resultado reaproveita o assunto anterior", async () => {
+  const env = { DB: bancoFalso(), WORKERS_AI_FREE_CONFIRMED: "true", AI: { run: async () => ({ response: "Confira o preço [1]." }) } };
+  const historico = [
+    { role: "user", content: "como mudar o valor do produto?" },
+    { role: "assistant", content: "Use o menu 533 [1]." },
+  ];
+  const result = await responderComIA("e depois disso?", env, historico);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.fontes[0]?.id, "b533-guia");
 });
