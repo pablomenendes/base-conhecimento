@@ -51,6 +51,17 @@ def connect_db() -> sqlite3.Connection:
         name TEXT NOT NULL COLLATE NOCASE UNIQUE,
         created_at TEXT NOT NULL
     )""")
+    # Mesma tabela de lacunas do Worker (perguntas do assistente sem fonte).
+    # O assistente com IA só existe no Worker; aqui a tabela permite listar
+    # as lacunas e mantém os dois bancos com o mesmo formato.
+    db.execute("""CREATE TABLE IF NOT EXISTS knowledge_gaps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pergunta TEXT NOT NULL,
+        pergunta_normalizada TEXT NOT NULL UNIQUE,
+        ocorrencias INTEGER NOT NULL DEFAULT 1,
+        criado_em TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL
+    )""")
     return db
 
 
@@ -115,13 +126,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Vary", "Origin")
 
-    def send_json(self, code: int, value: dict) -> None:
+    def send_json(self, code: int, value: dict, extra_headers: dict | None = None) -> None:
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name, header_value in (extra_headers or {}).items():
+            self.send_header(name, header_value)
         self.send_cors_headers()
         self.end_headers()
         self.wfile.write(body)
@@ -154,6 +167,34 @@ class Handler(BaseHTTPRequestHandler):
             with connect_db() as db:
                 db.execute("SELECT 1").fetchone()
             self.send_json(200, {"ok": True, "storage": "sqlite"})
+            return
+        if path == "/api/admin/backup":
+            if not self.autorizado():
+                return
+            with connect_db() as db:
+                contents = [json.loads(row[0]) for row in db.execute(
+                    "SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").fetchall()]
+                modules = [{"slug": row[0], "name": row[1]} for row in db.execute(
+                    "SELECT slug,name FROM knowledge_modules ORDER BY name COLLATE NOCASE").fetchall()]
+            exported_at = datetime.now(timezone.utc).isoformat()
+            self.send_json(200, {
+                "version": 1,
+                "exportedAt": exported_at,
+                "contents": contents,
+                "modules": modules,
+            }, {"Content-Disposition": f'attachment; filename="base-conhecimento-backup-{exported_at[:10]}.json"'})
+            return
+        if path == "/api/admin/gaps":
+            if not self.autorizado():
+                return
+            with connect_db() as db:
+                rows = db.execute(
+                    "SELECT pergunta,ocorrencias,criado_em,atualizado_em FROM knowledge_gaps "
+                    "ORDER BY ocorrencias DESC, atualizado_em DESC LIMIT 200").fetchall()
+            self.send_json(200, {"lacunas": [
+                {"pergunta": row[0], "ocorrencias": row[1], "criadoEm": row[2], "atualizadoEm": row[3]}
+                for row in rows
+            ]})
             return
         asset = STATIC_FILES.get(path)
         if asset is None:
@@ -199,7 +240,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(exc)})
 
     def do_POST(self) -> None:
-        if urlparse(self.path).path != "/api/modules":
+        path = urlparse(self.path).path
+        if path == "/api/admin/verify":
+            if self.autorizado():
+                self.send_json(200, {"ok": True})
+            return
+        if path != "/api/modules":
             self.send_json(404, {"error": "not found"})
             return
         if not self.autorizado():
