@@ -1,6 +1,6 @@
 import { buscarConteudos, carregarConhecimento } from "./knowledge.js";
 import { mcpHttp } from "./mcp.js";
-import { responderComIA } from "./answer.js";
+import { listarLacunas, responderComIA } from "./answer.js";
 
 const DEFAULT_MODULES = [
   "Clientes",
@@ -14,12 +14,13 @@ const DEFAULT_MODULES = [
 const MAX_BODY_BYTES = 50_000_000;
 const MAX_CONTENT_BYTES = 1_850_000;
 
-function json(value, status = 200, origin = "") {
+function json(value, status = 200, origin = "", extraHeaders = {}) {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     Vary: "Origin",
+    ...extraHeaders,
   };
   if (origin) headers["Access-Control-Allow-Origin"] = origin;
   return new Response(JSON.stringify(value), { status, headers });
@@ -178,7 +179,7 @@ async function handle(request, env) {
     try { payload = await request.json(); }
     catch { return error("JSON inválido.", 400, origin); }
     try {
-      const result = await responderComIA(payload?.pergunta, env);
+      const result = await responderComIA(payload?.pergunta, env, payload?.historico);
       return json(result.body, result.status, origin);
     } catch {
       return error("Não foi possível consultar a base.", 503, origin);
@@ -252,6 +253,39 @@ async function handle(request, env) {
       return json({ contents: (result.results || []).map((row) => JSON.parse(row.content_json)) }, 200, origin);
     } catch {
       return error("Não foi possível ler os conteúdos.", 500, origin);
+    }
+  }
+
+  // Backup manual completo (conteúdos + módulos), só para admin. O formato é
+  // o mesmo aceito pela importação do site (campo "contents").
+  if (request.method === "GET" && path === "/api/admin/backup") {
+    if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
+    try {
+      const [contents, modules] = await Promise.all([
+        env.DB.prepare("SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").all(),
+        env.DB.prepare("SELECT slug, name FROM knowledge_modules ORDER BY name COLLATE NOCASE").all(),
+      ]);
+      const exportedAt = new Date().toISOString();
+      return json({
+        version: 1,
+        exportedAt,
+        contents: (contents.results || []).map((row) => JSON.parse(row.content_json)),
+        modules: modules.results || [],
+      }, 200, origin, {
+        "Content-Disposition": `attachment; filename="base-conhecimento-backup-${exportedAt.slice(0, 10)}.json"`,
+      });
+    } catch {
+      return error("Não foi possível gerar o backup.", 500, origin);
+    }
+  }
+
+  // Perguntas do assistente sem fonte relevante: fila de lacunas de conteúdo.
+  if (request.method === "GET" && path === "/api/admin/gaps") {
+    if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
+    try {
+      return json({ lacunas: await listarLacunas(env) }, 200, origin);
+    } catch {
+      return error("Não foi possível listar as lacunas.", 500, origin);
     }
   }
 
