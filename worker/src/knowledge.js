@@ -4,7 +4,10 @@ import "../../base-conhecimento-dados.js";
 
 const SITE = "https://pablomenendes.github.io/base-conhecimento/";
 const DEFAULT_MODULES = ["Clientes", "Compras", "Produtos", "Financeiro", "Vendas", "Gerencial", "NF-e"];
-const STOP = new Set("a ao aos as o os de da das do dos e em no nos na nas um uma para por com como que qual quais meu minha eu se ser esta esse essa isso sem nao menu modulo sig2000".split(" "));
+// Inclui verbos genéricos de pergunta ("funciona", "serve", "significa"):
+// sozinhos eles casam com qualquer conteúdo e faziam pergunta sobre assunto
+// sem guia ("como funciona o setup?") retornar registro irrelevante.
+const STOP = new Set("a ao aos as o os de da das do dos e em no nos na nas um uma para por com como que qual quais meu minha eu se ser esta esse essa isso sem nao menu modulo sig2000 funciona funcionam funcionamento serve servem significa fazer faz fala fale sobre".split(" "));
 // Mesmos grupos de sinônimos da busca local do site, para o assistente
 // encontrar o mesmo que a busca da página inicial encontra.
 const GRUPOS_BUSCA = [
