@@ -472,6 +472,10 @@ img,video,iframe{max-width:100%}
 .sec table,.rich-editor table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .sec pre,.rich-editor pre{overflow-x:auto;max-width:100%}
 main.wrap :focus-visible,.sidebar :focus-visible,.topbar :focus-visible{outline:3px solid #f2bd55;outline-offset:2px}
+/* Título da tela recebe foco programático ao trocar de rota (leitor de
+   tela anuncia a tela nova); ele não é interativo, então sem contorno.
+   O foco visível âmbar continua nos elementos interativos via teclado. */
+#app h1[tabindex="-1"]:focus,#app h2[tabindex="-1"]:focus,#app h1[tabindex="-1"]:focus-visible,#app h2[tabindex="-1"]:focus-visible{outline:none}
 @media(max-width:1024px){
   .cards{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
   .erp-layout{grid-template-columns:minmax(230px,.85fr) minmax(0,1.15fr)}
@@ -906,7 +910,11 @@ html.tema-transicao,html.tema-transicao *,html.tema-transicao *::before,html.tem
     const remotos=await consultarApi(q),locais=loc.map(id=>dados.find(d=>d.id===id)).filter(Boolean),docs=remotos.length?remotos:locais;
     if(remotos.length)loc=remotos.map(d=>d.id);
     const orientacao=orientarPorTrecho(q,docs);
-    if(API_BASE&&(remotos.length||!locais.length)){
+    /* Com API, quem decide relevância é o servidor (busca com relevância
+       mínima + lacuna): a busca local sem corte não pode responder por
+       conta própria com fonte de outro assunto. Local é só reserva se a
+       API falhar. */
+    if(API_BASE){
       try{
         const historico=origem.mensagens.filter(x=>x&&!x.pending&&typeof x.t==="string"&&x.t.trim()&&x!==m).slice(0,-1).slice(-6).map(x=>({role:x.r==="u"?"user":"assistant",content:x.t.slice(0,1000)}));
         const resposta=await fetch(apiUrl("/api/knowledge/answer"),{
