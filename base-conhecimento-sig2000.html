@@ -472,6 +472,10 @@ img,video,iframe{max-width:100%}
 .sec table,.rich-editor table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .sec pre,.rich-editor pre{overflow-x:auto;max-width:100%}
 main.wrap :focus-visible,.sidebar :focus-visible,.topbar :focus-visible{outline:3px solid #f2bd55;outline-offset:2px}
+/* Título da tela recebe foco programático ao trocar de rota (leitor de
+   tela anuncia a tela nova); ele não é interativo, então sem contorno.
+   O foco visível âmbar continua nos elementos interativos via teclado. */
+#app h1[tabindex="-1"]:focus,#app h2[tabindex="-1"]:focus,#app h1[tabindex="-1"]:focus-visible,#app h2[tabindex="-1"]:focus-visible{outline:none}
 @media(max-width:1024px){
   .cards{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
   .erp-layout{grid-template-columns:minmax(230px,.85fr) minmax(0,1.15fr)}
@@ -685,6 +689,10 @@ html.tema-transicao,html.tema-transicao *,html.tema-transicao *::before,html.tem
 .sig-close:active svg{transform:scale(.97)}
 .sig-close:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.sig-close svg{transition:none}.sig-close:hover svg,.sig-close:active svg{transform:none}}
+/* Título principal de tela (módulo e lista) na mesma fonte/estilo do
+   título "Menus do ERP": Poppins 700, mesmo tamanho e espaçamento. */
+.page-title{font:700 clamp(1.7rem,2.3vw,2rem)/1.2 Poppins,system-ui,sans-serif;letter-spacing:-.045em;margin:0 0 8px;color:var(--ink)}
+@media(max-width:680px){.page-title{font-size:1.8rem}}
 </style>
 <section class="site-login" id="site-login" aria-labelledby="site-login-title" hidden>
   <form class="site-login-card" id="site-login-form">
@@ -826,14 +834,14 @@ html.tema-transicao,html.tema-transicao *,html.tema-transicao *::before,html.tem
   V.naoEncontrado=()=>{const f=document.createDocumentFragment(),box=el("section","empty");box.appendChild(el("h2",null,"Conteúdo não encontrado"));box.appendChild(el("p",null,"O link pode estar desatualizado ou o conteúdo foi removido."));const voltar=link("btn primary","#inicio");voltar.textContent="Voltar ao início";box.appendChild(voltar);f.appendChild(box);return f;};
 
   V.modulo=s=>{const f=document.createDocumentFragment(),c=el("div","cards");
-    f.appendChild(voltar("#inicio","Voltar para o início"));f.appendChild(crumb([["Início","#inicio"],[nome(s)]]));f.appendChild(el("h2",null,nome(s)));
+    f.appendChild(voltar("#inicio","Voltar para o início"));f.appendChild(crumb([["Início","#inicio"],[nome(s)]]));f.appendChild(el("h2","page-title",nome(s)));
     [["guia","Guias","guias","Passo a passo das rotinas"],["erro","Erros","erros","Mensagens de erro e possíveis causas"]].forEach(x=>{
       const a=link("card "+x[0],"#"+s+"-"+x[2]),icon=el("span","module-type-icon",x[0]==="guia"?"▤":"!");icon.setAttribute("aria-hidden","true");a.appendChild(icon);a.appendChild(el("strong",null,x[1]));
       a.appendChild(el("span",null,cont(qtd(s,x[0]),x[0],x[0]+"s")+" · "+x[3]));c.appendChild(a);});
     f.appendChild(c);return f;};
 
   V.lista=(s,t)=>{const f=document.createDocumentFragment(),n=t==="guia"?"Guias":"Erros",q=el("input"),rows=el("div","rows");
-    f.appendChild(voltar("#"+s,"Voltar para "+nome(s)));f.appendChild(crumb([["Início","#inicio"],[nome(s),"#"+s],[n]]));const listHead=el("div","section-heading"),listTitle=el("h2",null,nome(s)+" · "+n),add=link("btn primary list-add","#novo?mod="+s+"&tipo="+t);add.setAttribute("aria-label","Adicionar conteúdo em "+nome(s)+" · "+n);const addIcon=el("span","list-add-icon","+");addIcon.setAttribute("aria-hidden","true");add.appendChild(addIcon);add.appendChild(el("span","list-add-label","Adicionar conteúdo"));listHead.appendChild(listTitle);listHead.appendChild(add);f.appendChild(listHead);
+    f.appendChild(voltar("#"+s,"Voltar para "+nome(s)));f.appendChild(crumb([["Início","#inicio"],[nome(s),"#"+s],[n]]));const listHead=el("div","section-heading"),listTitle=el("h2","page-title",nome(s)+" · "+n),add=link("btn primary list-add","#novo?mod="+s+"&tipo="+t);add.setAttribute("aria-label","Adicionar conteúdo em "+nome(s)+" · "+n);const addIcon=el("span","list-add-icon","+");addIcon.setAttribute("aria-hidden","true");add.appendChild(addIcon);add.appendChild(el("span","list-add-label","Adicionar conteúdo"));listHead.appendChild(listTitle);listHead.appendChild(add);f.appendChild(listHead);
     q.type="search";q.placeholder="Buscar no conteúdo ou pelo número do menu";q.setAttribute("aria-label","Buscar no conteúdo ou pelo número do menu");q.style.cssText="width:100%;margin-bottom:14px";
     const fill=()=>{rows.innerHTML="";const k=plano(q.value.trim()),r=!k?dados.filter(d=>d.slug===s&&d.tipo===t):/^\d+$/.test(k)?dados.filter(d=>d.slug===s&&d.tipo===t&&tit(d)[0].startsWith(k)):dados.map((d,i)=>({d,i,p:pontuarBusca(d,k)})).filter(x=>x.d.slug===s&&x.d.tipo===t&&x.p>0).sort((a,b)=>b.p-a.p||a.i-b.i).map(x=>x.d);
       if(!r.length)rows.appendChild(el("div","empty",k?"Nada encontrado para essa busca.":"Ainda não há registros aqui. Eles vão sendo adicionados aos poucos."));
@@ -906,7 +914,11 @@ html.tema-transicao,html.tema-transicao *,html.tema-transicao *::before,html.tem
     const remotos=await consultarApi(q),locais=loc.map(id=>dados.find(d=>d.id===id)).filter(Boolean),docs=remotos.length?remotos:locais;
     if(remotos.length)loc=remotos.map(d=>d.id);
     const orientacao=orientarPorTrecho(q,docs);
-    if(API_BASE&&(remotos.length||!locais.length)){
+    /* Com API, quem decide relevância é o servidor (busca com relevância
+       mínima + lacuna): a busca local sem corte não pode responder por
+       conta própria com fonte de outro assunto. Local é só reserva se a
+       API falhar. */
+    if(API_BASE){
       try{
         const historico=origem.mensagens.filter(x=>x&&!x.pending&&typeof x.t==="string"&&x.t.trim()&&x!==m).slice(0,-1).slice(-6).map(x=>({role:x.r==="u"?"user":"assistant",content:x.t.slice(0,1000)}));
         const resposta=await fetch(apiUrl("/api/knowledge/answer"),{

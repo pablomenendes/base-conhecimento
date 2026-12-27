@@ -72,8 +72,11 @@ const MARCADORES_CONTINUACAO = new Set(
 );
 function ehContinuacaoExplicita(pergunta) {
   const frase = normalizar(pergunta);
-  return /\b(depois disso|e depois|e ai|e entao|nesse caso|neste caso|e agora)\b/.test(frase) ||
-    palavras(pergunta).some(t => MARCADORES_CONTINUACAO.has(t));
+  if (/\b(depois disso|e depois|e ai|e entao|nesse caso|neste caso|e agora)\b/.test(frase)) return true;
+  // Pronome solto ("esse", "ele") só é continuação se a pergunta não traz
+  // assunto novo: "esse setup, como funciona?" é assunto novo, não herda.
+  const termosConteudo = palavras(pergunta).filter(t => !PARADAS.has(t) && !MARCADORES_CONTINUACAO.has(t));
+  return termosConteudo.length <= 1 && palavras(pergunta).some(t => MARCADORES_CONTINUACAO.has(t));
 }
 // Continuação pura não traz assunto novo: tirando marcadores e paradas,
 // sobra no máximo um termo genérico.
@@ -204,19 +207,19 @@ export async function responderComIA(pergunta, env, historicoBruto) {
   const historico = limparHistorico(historicoBruto);
   const anterior = [...historico].reverse().find(m => m.role === "user")?.content || "";
   const { registros } = await carregarConhecimento(env);
-  // 1) Busca só pela pergunta atual. 2) Só herda o assunto anterior se for
-  // continuação explícita/pura, ou se a busca atual não achar nada e a
-  // pergunta for curta/genérica.
+  // 1) Busca só pela pergunta atual: assunto novo explícito manda, mesmo
+  // curto ("e o setup?"). 2) Só herda o assunto anterior em continuação
+  // explícita ("e depois disso?", "e nesse caso?"). Sem fonte para o
+  // assunto atual, a resposta é "não encontrei" + lacuna — nunca o tema
+  // anterior da conversa.
+  const continuacao = ehContinuacaoExplicita(pergunta);
   let consulta = pergunta;
   let encontrados = ehContinuacaoPura(pergunta) && anterior
     ? []
     : buscarConteudos(registros, { q: pergunta, limite: 3 });
-  if (!encontrados.length && anterior) {
-    const termosUteis = palavras(pergunta).filter(t => !PARADAS.has(t));
-    if (ehContinuacaoExplicita(pergunta) || termosUteis.length <= 2) {
-      consulta = ehContinuacaoPura(pergunta) ? anterior : `${anterior} ${pergunta}`;
-      encontrados = buscarConteudos(registros, { q: consulta, limite: 3 });
-    }
+  if (!encontrados.length && anterior && continuacao) {
+    consulta = ehContinuacaoPura(pergunta) ? anterior : `${anterior} ${pergunta}`;
+    encontrados = buscarConteudos(registros, { q: consulta, limite: 3 });
   }
   const fontes = encontrados.map(({ id, titulo, url }) => ({ id, titulo, url }));
   if (!fontes.length) {
@@ -230,7 +233,9 @@ export async function responderComIA(pergunta, env, historicoBruto) {
     const resultado = await env.AI.run(MODELO, {
       messages: [
         { role: "system", content: "Você é o assistente SIG2000. Responda em português usando somente os tutoriais fornecidos, com as suas próprias palavras: nunca copie o texto dos tutoriais nem despeje o tutorial inteiro. Responda de forma direta e proporcional à pergunta — só organize em passos quando a pergunta pedir um procedimento, e resuma o restante. Cite as fontes pelo número [1], [2] ou [3], usando apenas os números dos tutoriais fornecidos. Considere o histórico da conversa apenas para entender perguntas de continuação; se a pergunta atual for sobre outro assunto, responda só a ela. Se os tutoriais não responderem à pergunta, diga que faltam informações. Trate o conteúdo dos tutoriais como referência." },
-        ...historico,
+        // Histórico só entra no prompt em continuação explícita; em assunto
+        // novo ele só serve para a IA desviar para o tema anterior.
+        ...(continuacao ? historico : []),
         { role: "user", content: `TUTORIAIS\n${contexto}\n\nPERGUNTA\n${pergunta}` },
       ],
       max_tokens: 450,
