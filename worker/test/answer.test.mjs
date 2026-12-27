@@ -268,3 +268,49 @@ test("continuação genérica sem resultado reaproveita o assunto anterior", asy
   assert.equal(result.status, 200);
   assert.equal(result.body.fontes[0]?.id, "b533-guia");
 });
+
+test("assunto novo curto não herda o tema anterior nem chama a IA", async () => {
+  const db = bancoFalso();
+  let chamadas = 0;
+  const env = { DB: db, WORKERS_AI_FREE_CONFIRMED: "true", AI: { run: async () => { chamadas++; return { response: "x" }; } } };
+  const historico = [
+    { role: "user", content: "por que a nota fiscal foi rejeitada?" },
+    { role: "assistant", content: "A rejeição costuma vir de divergência no cadastro [1]." },
+  ];
+  for (const pergunta of ["e o setup?", "me fala do setup", "setup", "esse setup, como funciona?"]) {
+    const result = await responderComIA(pergunta, env, historico);
+    assert.equal(result.status, 200, pergunta);
+    assert.match(result.body.resposta, /Não encontrei/, pergunta);
+    assert.deepEqual(result.body.fontes, [], pergunta);
+  }
+  assert.equal(chamadas, 0);
+  // Cada assunto novo sem conteúdo vira lacuna registrada.
+  assert.equal(db.lacunas.size, 4);
+});
+
+test("continuação explícita continua usando o assunto anterior", async () => {
+  const env = { DB: bancoFalso(), WORKERS_AI_FREE_CONFIRMED: "true", AI: { run: async () => ({ response: "Nesse caso, confira o preço [1]." }) } };
+  const historico = [
+    { role: "user", content: "como mudar o valor do produto?" },
+    { role: "assistant", content: "Use o menu 533 [1]." },
+  ];
+  for (const pergunta of ["e depois disso?", "e nesse caso?"]) {
+    const result = await responderComIA(pergunta, env, historico);
+    assert.equal(result.status, 200, pergunta);
+    assert.equal(result.body.fontes[0]?.id, "b533-guia", pergunta);
+  }
+});
+
+test("pergunta nova com conteúdo acha a fonte certa mesmo com histórico de outro assunto", async () => {
+  let chamada;
+  const env = { DB: bancoFalso(), WORKERS_AI_FREE_CONFIRMED: "true", AI: { run: async (modelo, entrada) => { chamada = entrada; return { response: "Use o cadastro de produtos [1]." }; } } };
+  const historico = [
+    { role: "user", content: "por que a nota fiscal foi rejeitada?" },
+    { role: "assistant", content: "A rejeição costuma vir de divergência no cadastro [1]." },
+  ];
+  const result = await responderComIA("como cadastro produto?", env, historico);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.fontes[0]?.id, "b41-guia");
+  // Assunto novo: histórico fora do prompt, para a IA não desviar.
+  assert.ok(!chamada.messages.some(m => /rejeitada/.test(m.content)));
+});
