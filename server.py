@@ -59,6 +59,16 @@ def connect_db() -> sqlite3.Connection:
     # Mesma tabela de lacunas do Worker (perguntas do assistente sem fonte).
     # O assistente com IA só existe no Worker; aqui a tabela permite listar
     # as lacunas e mantém os dois bancos com o mesmo formato.
+    # Comandos SQL (tela "Comandos SQL", só para quem está logado): tabela
+    # separada de knowledge_contents para nunca vazar na leitura pública.
+    db.execute("""CREATE TABLE IF NOT EXISTS sql_commands (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('select', 'update')),
+        command_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""")
     db.execute("""CREATE TABLE IF NOT EXISTS knowledge_gaps (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         pergunta TEXT NOT NULL,
@@ -340,6 +350,84 @@ def clean_contents(value: object, allowed_modules: set[str]) -> list[dict]:
         clean.append(item)
     return clean
 
+# --- Comandos SQL (espelho de validarComandoSql/normalizarComandoSql) ---
+COMANDOS_CONHECIDOS = {"select", "update", "delete", "insert", "drop",
+                       "truncate", "alter", "create", "grant", "revoke",
+                       "replace", "merge", "call", "exec", "execute"}
+
+
+def _sql_estrutural(sql: object) -> str:
+    texto_sql = re.sub(r"/\*[\s\S]*?\*/", " ", str(sql or ""))
+    texto_sql = re.sub(r"--[^\n]*", " ", texto_sql)
+    texto_sql = re.sub(r"'(?:[^']|'')*'", "''", texto_sql)
+    return re.sub(r'"(?:[^"]|"")*"', '""', texto_sql)
+
+
+def validar_comando_sql(entrada: object) -> tuple[list[str], list[str]]:
+    erros: list[str] = []
+    avisos: list[str] = []
+    if not isinstance(entrada, dict):
+        return ["Comando inválido."], avisos
+    titulo = _texto(entrada.get("titulo"), 200).strip()
+    tipo = entrada.get("tipo")
+    sql = entrada.get("sql").strip() if isinstance(entrada.get("sql"), str) else ""
+    if not titulo:
+        erros.append("Informe o título do comando.")
+    if len(titulo) > 140:
+        erros.append("O título deve ter até 140 caracteres.")
+    if tipo not in {"select", "update"}:
+        erros.append("Escolha o tipo do comando: SELECT ou UPDATE.")
+    if not sql:
+        erros.append("Cole o comando SQL.")
+    if len(sql) > 20000:
+        erros.append("O comando SQL deve ter até 20.000 caracteres.")
+    if isinstance(entrada.get("descricao"), str) and len(entrada["descricao"]) > 1000:
+        erros.append("A descrição deve ter até 1.000 caracteres.")
+    if sql and tipo in {"select", "update"}:
+        m = re.match(r"^[a-zA-Z]+", re.sub(r"^[\s(]+", "", _sql_estrutural(sql)))
+        primeira = m.group(0).lower() if m else ""
+        if primeira != tipo and primeira != "with":
+            if primeira in COMANDOS_CONHECIDOS:
+                erros.append(f"Este SQL começa com {primeira.upper()}, mas o tipo escolhido foi "
+                             f"{tipo.upper()}. Confira o tipo ou o comando antes de salvar.")
+            else:
+                avisos.append(f"Este SQL não começa com {tipo.upper()}. "
+                              "Confira se o tipo escolhido está certo.")
+        estrutural = _sql_estrutural(sql)
+        if tipo == "update" and not re.search(r"\bwhere\b", estrutural, re.I):
+            avisos.append("Este UPDATE não tem WHERE: ele altera todos os registros da tabela. "
+                          "Confira antes de salvar e de rodar.")
+        if ";" in re.sub(r";\s*$", "", estrutural):
+            avisos.append("Parece haver mais de um comando aqui (ponto e vírgula no meio). "
+                          "Salve um comando por vez para copiar e rodar com segurança.")
+    return erros, avisos
+
+
+def normalizar_comando_sql(entrada: object) -> dict | None:
+    if not isinstance(entrada, dict):
+        return None
+    rid = _texto(entrada.get("id"), 100).strip()
+    if not rid or validar_comando_sql(entrada)[0]:
+        return None
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "id": rid,
+        "titulo": _texto(entrada.get("titulo"), 140).strip(),
+        "tipo": entrada.get("tipo"),
+        "descricao": _texto(entrada.get("descricao"), 1000).strip(),
+        "sql": entrada["sql"].strip()[:20000],
+        "tags": _lista_textos(entrada.get("tags"), 40, 20),
+        "createdAt": _timestamp(entrada.get("createdAt") or entrada.get("created_at")),
+        "updatedAt": _timestamp(entrada.get("updatedAt") or entrada.get("updated_at")),
+    }
+
+
+def listar_comandos_sql(db: sqlite3.Connection) -> list[dict]:
+    rows = db.execute(
+        "SELECT command_json FROM sql_commands ORDER BY kind, title COLLATE NOCASE").fetchall()
+    return [c for c in (normalizar_comando_sql(json.loads(row[0])) for row in rows) if c]
+
+
 FALHAS_AUTH: dict[str, list[float]] = {}
 LIMITE_FALHAS_AUTH = 10
 JANELA_FALHAS_AUTH = 60.0
@@ -412,6 +500,13 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("SELECT 1").fetchone()
             self.send_json(200, {"ok": True, "storage": "sqlite"})
             return
+        if path == "/api/admin/sql-commands":
+            if not self.autorizado():
+                return
+            with connect_db() as db:
+                commands = listar_comandos_sql(db)
+            self.send_json(200, {"commands": commands})
+            return
         if path == "/api/admin/backup":
             if not self.autorizado():
                 return
@@ -420,12 +515,14 @@ class Handler(BaseHTTPRequestHandler):
                     "SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").fetchall()]
                 modules = [{"slug": row[0], "name": row[1]} for row in db.execute(
                     "SELECT slug,name FROM knowledge_modules ORDER BY name COLLATE NOCASE").fetchall()]
+                sql_commands = listar_comandos_sql(db)
             exported_at = datetime.now(timezone.utc).isoformat()
             self.send_json(200, {
                 "version": 2,
                 "exportedAt": exported_at,
                 "contents": contents,
                 "modules": modules,
+                "sqlCommands": sql_commands,
             }, {"Content-Disposition": f'attachment; filename="base-conhecimento-backup-{exported_at[:10]}.json"'})
             return
         if path == "/api/admin/gaps":
@@ -498,6 +595,42 @@ class Handler(BaseHTTPRequestHandler):
             if self.autorizado():
                 self.send_json(200, {"ok": True})
             return
+        if path == "/api/admin/sql-commands":
+            if not self.autorizado():
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if size < 2 or size > 100_000:
+                    raise ValueError("tamanho do envio inválido")
+                payload = json.loads(self.rfile.read(size))
+                bruto = payload.get("command") if isinstance(payload, dict) else None
+                if not isinstance(bruto, dict) or not isinstance(bruto.get("id"), str) \
+                        or not bruto["id"].startswith("sql-") or len(bruto["id"]) > 100:
+                    raise ValueError("id inválido")
+                erros, avisos = validar_comando_sql(bruto)
+                if erros:
+                    raise ValueError(erros[0])
+                item = normalizar_comando_sql(bruto)
+                if not item:
+                    raise ValueError("comando inválido")
+                stamp = datetime.now(timezone.utc).isoformat()
+                with connect_db() as db:
+                    existente = db.execute(
+                        "SELECT created_at FROM sql_commands WHERE id=?", (item["id"],)).fetchone()
+                    item["createdAt"] = (existente[0] if existente else item["createdAt"]) or stamp
+                    item["updatedAt"] = stamp
+                    db.execute(
+                        """INSERT INTO sql_commands(id,title,kind,command_json,created_at,updated_at)
+                           VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                           title=excluded.title,kind=excluded.kind,
+                           command_json=excluded.command_json,updated_at=excluded.updated_at""",
+                        (item["id"], item["titulo"], item["tipo"],
+                         json.dumps(item, ensure_ascii=False), item["createdAt"], stamp))
+                self.send_json(200 if existente else 201,
+                               {"ok": True, "command": item, "avisos": avisos})
+            except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
         if path != "/api/modules":
             self.send_json(404, {"error": "not found"})
             return
@@ -528,6 +661,16 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         prefix = "/api/item/"
         if not self.autorizado():
+            return
+        sql_prefix = "/api/admin/sql-commands/"
+        if path.startswith(sql_prefix):
+            command_id = path[len(sql_prefix):]
+            if not command_id.startswith("sql-") or len(command_id) > 100:
+                self.send_json(400, {"error": "id inválido"})
+                return
+            with connect_db() as db:
+                db.execute("DELETE FROM sql_commands WHERE id=?", (command_id,))
+            self.send_json(200, {"ok": True})
             return
         if not path.startswith(prefix):
             self.send_json(404, {"error": "not found"})

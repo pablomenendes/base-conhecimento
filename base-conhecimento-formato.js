@@ -21,6 +21,12 @@
 // (erro). Seção com `html` é conteúdo rico do editor; o `texto` dela é
 // derivado na leitura e não é gravado, para não duplicar o payload.
 //
+// Comandos SQL (tela "Comandos SQL", só para quem está logado) têm
+// envelope próprio e vivem em tabela separada no banco — nunca entram
+// na listagem pública, na busca nem no assistente:
+//   { schemaVersion: 2, id: "sql-...", titulo, tipo: "select" | "update",
+//     descricao, sql, tags, createdAt, updatedAt }
+//
 // Registros antigos (guia a/b/c, guia com secoes em pares, erro com
 // sint/causas, HTML do editor com editorHtml/editorPlain) continuam
 // legíveis: normalizarRegistro converte qualquer formato anterior para o
@@ -292,6 +298,92 @@
     return partes.filter(function (p) { return typeof p === "string" && p.trim(); }).join("\n");
   }
 
+  // --- Comandos SQL (SELECT/UPDATE) ---
+  // Validação compartilhada por site, Worker e testes (server.py espelha):
+  // erros bloqueiam o salvamento; avisos pedem confirmação de quem salva
+  // (UPDATE sem WHERE, vários comandos de uma vez, começo inesperado).
+  var COMANDOS_CONHECIDOS = ["select", "update", "delete", "insert", "drop",
+    "truncate", "alter", "create", "grant", "revoke", "replace", "merge",
+    "call", "exec", "execute"];
+
+  // Remove comentários e textos entre aspas para analisar a estrutura do
+  // SQL sem confundir um WHERE dentro de uma string com o WHERE de verdade.
+  function sqlEstrutural(sql) {
+    return String(sql || "")
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/--[^\n]*/g, " ")
+      .replace(/'(?:[^']|'')*'/g, "''")
+      .replace(/"(?:[^"]|"")*"/g, '""');
+  }
+
+  function primeiraPalavraSql(sql) {
+    var limpo = sqlEstrutural(sql).replace(/^[\s(]+/, "");
+    var m = limpo.match(/^[a-zA-Z]+/);
+    return m ? m[0].toLowerCase() : "";
+  }
+
+  function validarComandoSql(entrada) {
+    var erros = [], avisos = [];
+    if (!entrada || typeof entrada !== "object" || Array.isArray(entrada)) {
+      return { erros: ["Comando inválido."], avisos: avisos };
+    }
+    var titulo = texto(entrada.titulo, 200).trim();
+    var tipo = entrada.tipo;
+    var sql = typeof entrada.sql === "string" ? entrada.sql.trim() : "";
+    if (!titulo) erros.push("Informe o título do comando.");
+    if (titulo.length > 140) erros.push("O título deve ter até 140 caracteres.");
+    if (tipo !== "select" && tipo !== "update") erros.push("Escolha o tipo do comando: SELECT ou UPDATE.");
+    if (!sql) erros.push("Cole o comando SQL.");
+    if (sql.length > 20000) erros.push("O comando SQL deve ter até 20.000 caracteres.");
+    if (typeof entrada.descricao === "string" && entrada.descricao.length > 1000) {
+      erros.push("A descrição deve ter até 1.000 caracteres.");
+    }
+    if (sql && (tipo === "select" || tipo === "update")) {
+      var primeira = primeiraPalavraSql(sql);
+      var esperado = tipo;
+      // WITH ... SELECT/UPDATE é forma legítima dos dois tipos.
+      if (primeira !== esperado && primeira !== "with") {
+        if (COMANDOS_CONHECIDOS.indexOf(primeira) >= 0) {
+          erros.push("Este SQL começa com " + primeira.toUpperCase() +
+            ", mas o tipo escolhido foi " + esperado.toUpperCase() +
+            ". Confira o tipo ou o comando antes de salvar.");
+        } else {
+          avisos.push("Este SQL não começa com " + esperado.toUpperCase() +
+            ". Confira se o tipo escolhido está certo.");
+        }
+      }
+      var estrutural = sqlEstrutural(sql);
+      if (tipo === "update" && !/\bwhere\b/i.test(estrutural)) {
+        avisos.push("Este UPDATE não tem WHERE: ele altera todos os registros da tabela. " +
+          "Confira antes de salvar e de rodar.");
+      }
+      var semFim = estrutural.replace(/;\s*$/, "");
+      if (semFim.indexOf(";") >= 0) {
+        avisos.push("Parece haver mais de um comando aqui (ponto e vírgula no meio). " +
+          "Salve um comando por vez para copiar e rodar com segurança.");
+      }
+    }
+    return { erros: erros, avisos: avisos };
+  }
+
+  function normalizarComandoSql(entrada) {
+    if (!entrada || typeof entrada !== "object" || Array.isArray(entrada)) return null;
+    var id = texto(entrada.id, 100).trim();
+    if (!id || validarComandoSql(entrada).erros.length) return null;
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      id: id,
+      titulo: texto(entrada.titulo, 140).trim(),
+      tipo: entrada.tipo,
+      descricao: texto(entrada.descricao, 1000).trim(),
+      sql: entrada.sql.trim().slice(0, 20000),
+      tags: listaDeTextos(entrada.tags, 40, 20),
+      createdAt: limparTimestamp(entrada.createdAt || entrada.created_at),
+      updatedAt: limparTimestamp(entrada.updatedAt || entrada.updated_at),
+    };
+  }
+
+
   globalThis.SIG2000_FORMATO = {
     SCHEMA_VERSION: SCHEMA_VERSION,
     normalizarRegistro: normalizarRegistro,
@@ -301,5 +393,7 @@
     htmlParaTexto: htmlParaTexto,
     tituloSemMenu: tituloSemMenu,
     textoDoRegistro: textoDoRegistro,
+    validarComandoSql: validarComandoSql,
+    normalizarComandoSql: normalizarComandoSql,
   };
 })();
