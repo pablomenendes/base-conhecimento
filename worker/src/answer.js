@@ -131,7 +131,11 @@ export function montarContexto(registros, consulta, orcamentoTotal = ORCAMENTO_C
       limite
     );
     restante -= texto.length;
-    return `[${i + 1}] ${registro.titulo}\n${texto}`;
+    const meta = [
+      registro.mensagemErro ? `Mensagem do sistema: ${registro.mensagemErro}` : "",
+      registro.tags?.length ? `Tags: ${registro.tags.join(", ")}` : "",
+    ].filter(Boolean).join("\n");
+    return `[${i + 1}] ${registro.titulo}\n${meta ? meta + "\n" : ""}${texto}`;
   }).join("\n\n");
 }
 
