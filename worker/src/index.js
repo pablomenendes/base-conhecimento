@@ -1,4 +1,7 @@
-import { buscarConteudos, carregarConhecimento } from "./knowledge.js";
+import "../../base-conhecimento-formato.js";
+import { buscarConteudos, carregarConhecimento, limparCacheConhecimento } from "./knowledge.js";
+
+const FORMATO = globalThis.SIG2000_FORMATO;
 import { mcpHttp } from "./mcp.js";
 import { listarLacunas, responderComIA } from "./answer.js";
 
@@ -24,6 +27,34 @@ function json(value, status = 200, origin = "", extraHeaders = {}) {
   };
   if (origin) headers["Access-Control-Allow-Origin"] = origin;
   return new Response(JSON.stringify(value), { status, headers });
+}
+
+// Leitura pública com ETag: o navegador revalida e recebe 304 sem baixar
+// a base inteira (com imagens) a cada carregamento.
+async function jsonComEtag(request, value, origin, cacheControl) {
+  const body = JSON.stringify(value);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+  const etag = '"' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 32) + '"';
+  const headers = {
+    "Cache-Control": cacheControl,
+    ETag: etag,
+    "X-Content-Type-Options": "nosniff",
+    Vary: "Origin",
+  };
+  if (origin) headers["Access-Control-Allow-Origin"] = origin;
+  if ((request.headers.get("If-None-Match") || "").includes(etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(body, {
+    status: 200,
+    headers: { ...headers, "Content-Type": "application/json; charset=utf-8" },
+  });
+}
+
+// Registro do banco em qualquer formato antigo sai normalizado no v2;
+// se nem assim for válido, sai como está — leitura nunca apaga dado.
+function normalizarOuOriginal(bruto) {
+  return FORMATO.normalizarRegistro(bruto) || bruto;
 }
 
 function error(message, status, origin) {
@@ -91,26 +122,31 @@ function cleanContents(value, allowedModules) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
       throw new HttpError("Registro inválido.", 400);
     }
-    const item = { ...input };
-    if (typeof item.id !== "string" || !item.id.startsWith("custom-") || item.id.length > 100) {
+    if (typeof input.id !== "string" || !input.id.startsWith("custom-") || input.id.length > 100) {
       throw new HttpError("ID inválido.", 400);
     }
-    if (seenIds.has(item.id)) throw new HttpError("ID duplicado.", 400);
-    seenIds.add(item.id);
-    if (!["guia", "erro"].includes(item.tipo) || !allowedModules.has(item.mod)) {
+    if (seenIds.has(input.id)) throw new HttpError("ID duplicado.", 400);
+    seenIds.add(input.id);
+    if (!["guia", "erro"].includes(input.tipo) || !allowedModules.has(input.mod)) {
       throw new HttpError("Módulo ou tipo inválido.", 400);
     }
-    if (typeof item.titulo !== "string" || !item.titulo.trim() || item.titulo.length > 140) {
+    if (typeof input.titulo !== "string" || !input.titulo.trim() || input.titulo.length > 140) {
       throw new HttpError("Título inválido.", 400);
     }
-    const menu = item.menu ?? "";
+    const menu = input.menu ?? "";
     if (typeof menu !== "string" || menu.length > 12 || (menu && !/^\d+$/.test(menu))) {
       throw new HttpError("Número de menu inválido.", 400);
     }
-    if (typeof item.editorHtml !== "string" || new TextEncoder().encode(item.editorHtml).byteLength > MAX_CONTENT_BYTES) {
-      throw new HttpError("O conteúdo excede o limite de 1,85 MB do banco. Reduza ou divida as imagens.", 413);
+    // Grava sempre no formato único v2. Cliente antigo (editorHtml) e
+    // cliente novo (secoes) são aceitos; o que vai para o banco é o
+    // registro normalizado, sem os campos legados duplicados.
+    const item = FORMATO.registroParaGravar({ ...input, personalizado: true });
+    const temConteudo = item && (item.secoes.some(secao =>
+      (secao.texto && secao.texto.trim()) || (secao.html && FORMATO.htmlParaTexto(secao.html))) ||
+      item.imagem || item.video);
+    if (!item || !temConteudo) {
+      throw new HttpError("Conteúdo vazio ou inválido.", 400);
     }
-    item.personalizado = true;
     const contentJson = JSON.stringify(item);
     if (new TextEncoder().encode(contentJson).byteLength > MAX_CONTENT_BYTES) {
       throw new HttpError("O registro excede o limite de 1,85 MB do banco. Reduza ou divida as imagens.", 413);
@@ -118,7 +154,7 @@ function cleanContents(value, allowedModules) {
     return {
       item,
       contentJson,
-      params: [item.id, item.mod, item.tipo, item.titulo, menu, contentJson, new Date().toISOString()],
+      params: [item.id, item.mod, item.tipo, item.titulo, item.menu, contentJson, new Date().toISOString()],
     };
   });
 }
@@ -152,6 +188,7 @@ async function writeContents(request, env, origin, replace) {
       statements.push(upsert.bind(...entry.params));
     }
     if (statements.length) await env.DB.batch(statements);
+    limparCacheConhecimento(env);
     return json({ ok: true, saved: entries.length, updatedAt: stamp }, 200, origin);
   } catch (cause) {
     if (cause instanceof HttpError) return error(cause.message, cause.status, origin);
@@ -196,11 +233,11 @@ async function handle(request, env) {
       path === "/api/knowledge/modules" || path.startsWith("/api/knowledge/tutorial/"))) {
     try {
       const { registros, modulos } = await carregarConhecimento(env);
-      if (path === "/api/knowledge/modules") return json({ modulos }, 200, origin);
+      if (path === "/api/knowledge/modules") return jsonComEtag(request, { modulos }, origin, "public, max-age=30");
       if (path.startsWith("/api/knowledge/tutorial/")) {
         const id = decodeURIComponent(path.slice("/api/knowledge/tutorial/".length));
         const registro = registros.find(d => d.id === id);
-        return registro ? json(registro, 200, origin) : error("Registro não encontrado.", 404, origin);
+        return registro ? jsonComEtag(request, registro, origin, "public, max-age=30") : error("Registro não encontrado.", 404, origin);
       }
       const p = url.searchParams;
       let resultados;
@@ -212,7 +249,7 @@ async function handle(request, env) {
       } catch (cause) {
         return error(cause.message, 400, origin);
       }
-      return json({ resultados }, 200, origin);
+      return jsonComEtag(request, { resultados }, origin, "public, max-age=30");
     } catch {
       return error("Não foi possível consultar a base.", 500, origin);
     }
@@ -241,7 +278,7 @@ async function handle(request, env) {
   if (request.method === "GET" && path === "/api/modules") {
     try {
       const result = await env.DB.prepare("SELECT slug, name FROM knowledge_modules ORDER BY name COLLATE NOCASE").all();
-      return json({ modules: result.results || [] }, 200, origin);
+      return jsonComEtag(request, { modules: result.results || [] }, origin, "no-cache");
     } catch {
       return error("Não foi possível ler os módulos.", 500, origin);
     }
@@ -250,7 +287,9 @@ async function handle(request, env) {
   if (request.method === "GET" && path === "/api/contents") {
     try {
       const result = await env.DB.prepare("SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").all();
-      return json({ contents: (result.results || []).map((row) => JSON.parse(row.content_json)) }, 200, origin);
+      return jsonComEtag(request, {
+        contents: (result.results || []).map((row) => normalizarOuOriginal(JSON.parse(row.content_json))),
+      }, origin, "no-cache");
     } catch {
       return error("Não foi possível ler os conteúdos.", 500, origin);
     }
@@ -267,9 +306,9 @@ async function handle(request, env) {
       ]);
       const exportedAt = new Date().toISOString();
       return json({
-        version: 1,
+        version: 2,
         exportedAt,
-        contents: (contents.results || []).map((row) => JSON.parse(row.content_json)),
+        contents: (contents.results || []).map((row) => normalizarOuOriginal(JSON.parse(row.content_json))),
         modules: modules.results || [],
       }, 200, origin, {
         "Content-Disposition": `attachment; filename="base-conhecimento-backup-${exportedAt.slice(0, 10)}.json"`,
@@ -304,6 +343,7 @@ async function handle(request, env) {
       const createdAt = new Date().toISOString();
       await env.DB.prepare("INSERT INTO knowledge_modules(slug, name, created_at) VALUES(?, ?, ?)")
         .bind(slug, name, createdAt).run();
+      limparCacheConhecimento(env);
       return json({ ok: true, slug, name, createdAt }, 201, origin);
     } catch (cause) {
       if (cause instanceof HttpError) return error(cause.message, cause.status, origin);
@@ -326,6 +366,7 @@ async function handle(request, env) {
     if (!id.startsWith("custom-") || id.length > 100) return error("ID inválido.", 400, origin);
     try {
       await env.DB.prepare("DELETE FROM knowledge_contents WHERE id = ?").bind(id).run();
+      limparCacheConhecimento(env);
       return json({ ok: true }, 200, origin);
     } catch {
       return error("Não foi possível excluir o conteúdo.", 500, origin);

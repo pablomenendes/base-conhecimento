@@ -2,6 +2,21 @@
 
 A API de consulta e o MCP usam os tutoriais originais de `base-conhecimento-dados.js` e os registros do banco central. Uma edição que informa `substituiId` aparece no lugar do original. Conteúdos guardados apenas no navegador não entram na consulta até serem salvos no banco central.
 
+## Formato dos registros (schema v2)
+
+Guia e erro têm o mesmo envelope, definido em `base-conhecimento-formato.js`:
+`schemaVersion: 2`, `id`, `tipo`, `mod`, `menu`, `titulo` (com o prefixo do
+menu), `resumo`, `secoes` (`{titulo, papel, texto}` ou `{titulo, papel, html}`
+para conteúdo rico do editor), `mensagemErro` (texto literal do sistema, só
+erros), `tags`, `relacionados` (ids), `links`, `imagem`, `video`,
+`publishedAt` e `updatedAt`. O `papel` da seção é `conteudo` em guias e
+`sintoma`/`causa`/`solucao` em erros.
+
+Registros antigos do banco (guia a/b/c, seções em pares, `sint`/`causas`,
+`editorHtml`) continuam legíveis: site, Worker e `server.py` convertem para o
+v2 na leitura, sem migration. Ao salvar, grava-se sempre o v2, sem os campos
+legados duplicados.
+
 ## Validar no computador
 
 Com Node.js 22.13 ou mais recente, execute na pasta do projeto

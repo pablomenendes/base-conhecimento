@@ -1,6 +1,9 @@
 // Busca da base de conhecimento usada pela API e pelo assistente.
 // Publicação: push na main em worker/** dispara o workflow "Publicar API e MCP".
+import "../../base-conhecimento-formato.js";
 import "../../base-conhecimento-dados.js";
+
+const FORMATO = globalThis.SIG2000_FORMATO;
 
 const SITE = "https://pablomenendes.github.io/base-conhecimento/";
 const DEFAULT_MODULES = ["Clientes", "Compras", "Produtos", "Financeiro", "Vendas", "Gerencial", "NF-e"];
@@ -28,7 +31,7 @@ const SINONIMOS = new Map();
 for (const grupo of GRUPOS_BUSCA) for (const termo of grupo) SINONIMOS.set(termo, grupo);
 const normalizar = value => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const palavras = value => normalizar(value).match(/[a-z0-9]+/g) || [];
-const numero = d => String(d.menu || String(d.titulo || "").match(/^\s*(\d+)\s*[–-]/)?.[1] || "");
+const numero = d => String(d.menu || "");
 const raiz = t => {
   let x = t;
   for (const sufixo of ["amentos", "imentos", "amento", "imento", "acoes", "icoes", "acao", "icao", "ando", "endo", "indo", "ados", "idos", "adas", "idas", "ado", "ido", "ada", "ida", "aram", "eram", "iram", "ou", "ei", "ar", "er", "ir", "es", "s"]) {
@@ -49,24 +52,14 @@ const contemTermo = (campo, eq) => campo.some(p => {
   return eq.has(p) || eq.has(r) || [...eq].some(x => x.length >= 5 && p.length >= 5 && (p.startsWith(x) || x.startsWith(p)));
 });
 
-function htmlTexto(value) {
-  const entidades = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  return String(value || "")
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<\/(p|div|h[1-6]|li|tr|blockquote|section)>|<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (match, entity) => {
-      if (entity[0] !== "#") return entidades[entity.toLowerCase()] ?? match;
-      const n = entity[1].toLowerCase() === "x" ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
-      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : match;
-    })
-    .replace(/[ \t]+/g, " ").replace(/\n\s*\n/g, "\n").trim();
-}
-
 export function combinarConteudos(originais, cadastrados) {
   const porId = new Map();
-  for (const item of [...originais, ...cadastrados]) {
-    if (item && typeof item.id === "string" && typeof item.titulo === "string") porId.set(item.id, item);
+  for (const bruto of [...originais, ...cadastrados]) {
+    // Qualquer formato anterior (a/b/c, secoes em pares, sint/causas,
+    // editorHtml) é convertido para o schema v2 na leitura; o banco não
+    // precisa de migration e nenhum registro antigo some ou quebra.
+    const item = FORMATO.normalizarRegistro(bruto);
+    if (item) porId.set(item.id, item);
   }
   const substituidos = new Set([...porId.values()].map(d => d.substituiId).filter(Boolean));
   return [...porId.values()].filter(d => !substituidos.has(d.id));
@@ -77,32 +70,38 @@ function apresentar(d, site = SITE) {
   const incluir = (titulo, texto) => {
     if (typeof texto === "string" && texto.trim()) partes.push({ titulo, texto: texto.trim() });
   };
-  if (d.editorHtml) {
-    incluir("Conteúdo", htmlTexto(d.editorHtml));
-  } else if (d.tipo === "erro") {
-    incluir("Mensagem ou sintoma", d.sint || d.a);
-    const causas = Array.isArray(d.causas) ? d.causas : [{ t: d.b, s: d.c }];
-    causas.forEach((c, i) => {
-      incluir("Possível causa " + (i + 1), c?.t);
-      incluir("Como resolver", c?.s);
-    });
-  } else if (Array.isArray(d.secoes)) {
-    d.secoes.forEach(s => { if (Array.isArray(s)) incluir(String(s[0] || "Seção"), s[1]); });
-  } else {
-    incluir("Antes de começar", d.antes || d.a);
-    incluir("Passo a passo", d.b);
-    incluir("Observações", d.c);
+  // A mensagem literal do sistema é o texto que o usuário cola na busca:
+  // entra como primeira seção para busca, assistente e MCP a enxergarem.
+  if (d.mensagemErro && !d.secoes.some(s => (s.texto || "").includes(d.mensagemErro))) {
+    incluir("Mensagem do sistema", d.mensagemErro);
+  }
+  for (const secao of d.secoes) {
+    incluir(secao.titulo || "Conteúdo", secao.texto || FORMATO.htmlParaTexto(secao.html));
   }
   return {
     id: d.id, titulo: d.titulo, modulo: d.mod || "", tipo: d.tipo || "",
-    menu: numero(d), secoes: partes,
-    links: Array.isArray(d.links) ? d.links.filter(l => typeof l?.url === "string" && /^https?:\/\//i.test(l.url)).map(l => ({ label: l.label || l.url, url: l.url })) : [],
-    video: typeof d.video === "string" && /^https?:\/\//i.test(d.video) ? d.video : "",
+    menu: numero(d), resumo: d.resumo || "", secoes: partes,
+    mensagemErro: d.mensagemErro || "", tags: d.tags || [],
+    relacionados: d.relacionados || [],
+    publicadoEm: d.publishedAt || "", atualizadoEm: d.updatedAt || "",
+    links: d.links || [],
+    video: d.video || "",
     url: site.replace(/\/?$/, "/") + "#r-" + encodeURIComponent(d.id),
   };
 }
 
+// Cache curto da base montada: sem ele, cada pergunta do assistente relia
+// o D1 inteiro e remontava todos os registros. A chave é o objeto do
+// banco; escrita pela API limpa o cache do mesmo isolate.
+const cacheConhecimento = new WeakMap();
+const CACHE_MS = 30_000;
+export function limparCacheConhecimento(env) {
+  if (env?.DB) cacheConhecimento.delete(env.DB);
+}
+
 export async function carregarConhecimento(env) {
+  const emCache = env.DB ? cacheConhecimento.get(env.DB) : null;
+  if (emCache && Date.now() - emCache.quando < CACHE_MS) return emCache.valor;
   const [contents, modules] = await Promise.all([
     env.DB.prepare("SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").all(),
     env.DB.prepare("SELECT slug, name FROM knowledge_modules ORDER BY name COLLATE NOCASE").all(),
@@ -111,7 +110,31 @@ export async function carregarConhecimento(env) {
   const registros = combinarConteudos(globalThis.SIG2000_BASE || [], cadastrados)
     .map(d => apresentar(d, env.SITE_BASE || SITE));
   const nomes = new Set([...DEFAULT_MODULES, ...(modules.results || []).map(m => m.name), ...registros.map(d => d.modulo)].filter(Boolean));
-  return { registros, modulos: [...nomes].sort((a, b) => a.localeCompare(b, "pt-BR")) };
+  const valor = { registros, modulos: [...nomes].sort((a, b) => a.localeCompare(b, "pt-BR")) };
+  if (env.DB) cacheConhecimento.set(env.DB, { quando: Date.now(), valor });
+  return valor;
+}
+
+// Campos de busca pré-calculados por registro (os registros vêm do cache,
+// então o índice sobrevive entre perguntas no mesmo isolate).
+const indicesBusca = new WeakMap();
+function indice(d) {
+  let idx = indicesBusca.get(d);
+  if (idx) return idx;
+  const corpoTexto = d.secoes.map(s => s.titulo + " " + s.texto).join(" ");
+  idx = {
+    titulo: palavras(d.titulo),
+    tituloNormalizado: normalizar(d.titulo),
+    modulo: palavras(d.modulo),
+    corpo: palavras(corpoTexto),
+    corpoNormalizado: normalizar(corpoTexto),
+    tags: palavras((d.tags || []).join(" ")),
+    mensagem: palavras(d.mensagemErro || ""),
+    mensagemNormalizada: normalizar(d.mensagemErro || ""),
+    abertura: palavras(d.resumo || d.secoes[0]?.texto || ""),
+  };
+  indicesBusca.set(d, idx);
+  return idx;
 }
 
 export function buscarConteudos(registros, { q = "", modulo = "", menu = "", limite = 10 } = {}) {
@@ -124,35 +147,38 @@ export function buscarConteudos(registros, { q = "", modulo = "", menu = "", lim
   const frase = normalizar(q).trim();
   return registros.filter(d => (!modulo || normalizar(d.modulo) === normalizar(modulo)) && (!menu || d.menu === menu))
     .map(d => {
-      const titulo = palavras(d.titulo);
-      const moduloPalavras = palavras(d.modulo);
-      const corpoTexto = d.secoes.map(s => s.titulo + " " + s.texto).join(" ");
-      const corpo = palavras(corpoTexto);
+      const idx = indice(d);
       let pontos = 0, cobertos = 0, noTituloOuMenu = 0;
       for (const termo of termos) {
         const eq = equivalentes(termo);
         const noMenu = Boolean(d.menu) && eq.has(d.menu);
-        const noTitulo = contemTermo(titulo, eq);
-        const noModulo = contemTermo(moduloPalavras, eq);
-        const noCorpo = contemTermo(corpo, eq);
-        if (noMenu || noTitulo || noModulo || noCorpo) cobertos++;
-        if (noMenu || noTitulo) noTituloOuMenu++;
+        const noTitulo = contemTermo(idx.titulo, eq);
+        const noMensagem = idx.mensagem.length > 0 && contemTermo(idx.mensagem, eq);
+        const naTag = idx.tags.length > 0 && contemTermo(idx.tags, eq);
+        const noModulo = contemTermo(idx.modulo, eq);
+        const noCorpo = contemTermo(idx.corpo, eq);
+        if (noMenu || noTitulo || noMensagem || naTag || noModulo || noCorpo) cobertos++;
+        if (noMenu || noTitulo || noMensagem || naTag) noTituloOuMenu++;
         if (noMenu) pontos += 18;
+        // Mensagem literal e tags são os sinais mais fortes depois do menu:
+        // é o texto exato que a pessoa cola do sistema.
+        if (noMensagem) pontos += 16;
         if (noTitulo) pontos += 12;
+        if (naTag) pontos += 10;
         if (noModulo) pontos += 3;
         if (noCorpo) pontos += 2;
       }
       // Termo exato da pergunta na abertura do conteúdo é sinal forte
       // de que é esse o registro procurado (ex.: "valor" no guia 533).
-      const abertura = palavras(d.secoes[0]?.texto || "");
-      pontos += originais.filter(t => abertura.includes(t)).length * 3;
+      pontos += originais.filter(t => idx.abertura.includes(t)).length * 3;
       // Pergunta de procedimento prefere guia; erro só sobe quando a
       // pergunta fala de erro/falha/mensagem.
       if (d.tipo === "erro" && !termos.includes("erro")) pontos -= 6;
       if (termos.length && cobertos === termos.length) pontos += Math.min(termos.length * 3, 12);
       else pontos -= (termos.length - cobertos) * 2;
-      if (frase.length > 3 && normalizar(d.titulo).includes(frase)) pontos += 18;
-      else if (frase.length > 3 && normalizar(corpoTexto).includes(frase)) pontos += 6;
+      if (frase.length > 3 && idx.mensagemNormalizada.includes(frase)) pontos += 30;
+      else if (frase.length > 3 && idx.tituloNormalizado.includes(frase)) pontos += 18;
+      else if (frase.length > 3 && idx.corpoNormalizado.includes(frase)) pontos += 6;
       const trecho = d.secoes.find(s => termos.some(t => contemTermo(palavras(s.texto), equivalentes(t)))) || d.secoes[0];
       const texto = trecho?.texto || "";
       const inicio = termos.map(t => normalizar(texto).indexOf(t)).filter(x => x >= 0).sort((a, b) => a - b)[0] || 0;

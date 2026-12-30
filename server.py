@@ -1,8 +1,12 @@
 """Servidor leve da Base SIG2000 com armazenamento SQLite persistente."""
 from __future__ import annotations
 
+import hashlib
 import hmac
+import html as html_lib
 import json
+import re
+import unicodedata
 import os
 import secrets
 import sqlite3
@@ -25,6 +29,7 @@ STATIC_FILES = {
     "/": ("base-conhecimento-sig2000.html", "text/html; charset=utf-8"),
     "/base-conhecimento-sig2000.html": ("base-conhecimento-sig2000.html", "text/html; charset=utf-8"),
     "/base-conhecimento-dados.js": ("base-conhecimento-dados.js", "text/javascript; charset=utf-8"),
+    "/base-conhecimento-formato.js": ("base-conhecimento-formato.js", "text/javascript; charset=utf-8"),
     "/base-conhecimento-menus.js": ("base-conhecimento-menus.js", "text/javascript; charset=utf-8"),
     "/api-config.js": ("api-config.js", "text/javascript; charset=utf-8"),
     "/favicon-sig2000.png": ("favicon-sig2000.png", "image/png"),
@@ -65,6 +70,241 @@ def connect_db() -> sqlite3.Connection:
     return db
 
 
+# --- Formato único v2 (espelho de base-conhecimento-formato.js) ---
+# Todo registro tem o mesmo envelope; formatos antigos (a/b/c, secoes em
+# pares, sint/causas, editorHtml) são convertidos na leitura e na escrita,
+# sem migration no banco e sem perder texto.
+SCHEMA_VERSION = 2
+PAPEIS = {"conteudo", "sintoma", "causa", "solucao"}
+
+
+def _texto(valor: object, limite: int) -> str:
+    return valor[:limite] if isinstance(valor, str) else ""
+
+
+def _plano(valor: object) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", str(valor or "").lower())
+                   if unicodedata.category(c) != "Mn")
+
+
+def _timestamp(valor: object) -> str:
+    if not isinstance(valor, str) or not valor:
+        return ""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", valor):
+        return valor
+    try:
+        return datetime.fromisoformat(valor.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    except ValueError:
+        return ""
+
+
+def html_para_texto(valor: object) -> str:
+    texto = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", str(valor or ""), flags=re.I | re.S)
+    texto = re.sub(r"</(p|div|h[1-6]|li|tr|blockquote|section|aside|figure)>|<br\s*/?>", "\n", texto, flags=re.I)
+    texto = re.sub(r"<[^>]*>", "", texto)
+    texto = html_lib.unescape(texto)
+    texto = re.sub(r"[ \t]+", " ", texto)
+    return re.sub(r"\n\s*\n", "\n", texto).strip()
+
+
+def _papel(titulo: str, papel: object, tipo: str) -> str:
+    if papel in PAPEIS:
+        return str(papel)
+    if tipo != "erro":
+        return "conteudo"
+    t = _plano(titulo)
+    if "mensagem" in t or "sintoma" in t:
+        return "sintoma"
+    if "causa" in t:
+        return "causa"
+    if "como resolver" in t or "solucao" in t:
+        return "solucao"
+    return "conteudo"
+
+
+def _secoes_do_html(html: str, tipo: str) -> list[dict]:
+    partes = re.split(r"<h2\b[^>]*>(.*?)</h2>", html or "", flags=re.I | re.S)
+    secoes = []
+    antes = (partes[0] or "").strip()
+    if antes and (html_para_texto(antes) or re.search(r"<(img|figure|table|hr)\b", antes, re.I)):
+        secoes.append({"titulo": "", "papel": "conteudo", "html": antes})
+    for i in range(1, len(partes), 2):
+        titulo = html_para_texto(partes[i])[:120]
+        corpo = (partes[i + 1] if i + 1 < len(partes) else "").strip()
+        if not titulo and not html_para_texto(corpo):
+            continue
+        secoes.append({"titulo": titulo, "papel": _papel(titulo, "", tipo), "html": corpo})
+    if not secoes and (html_para_texto(html) or re.search(r"<(img|figure|table|hr)\b", html or "", re.I)):
+        secoes.append({"titulo": "", "papel": "conteudo", "html": html.strip()})
+    return secoes
+
+
+def _normalizar_secao(bruta: object, para_gravar: bool, tipo: str) -> dict | None:
+    if isinstance(bruta, list):
+        titulo, corpo_texto, corpo_html, papel = _texto(bruta[0] if bruta else "", 120), _texto(bruta[1] if len(bruta) > 1 else "", 30000), "", ""
+    elif isinstance(bruta, dict):
+        titulo = _texto(bruta.get("titulo"), 120)
+        corpo_texto = _texto(bruta.get("texto"), 30000)
+        corpo_html = _texto(bruta.get("html"), 4000000)
+        papel = bruta.get("papel", "")
+    else:
+        return None
+    if not titulo and not corpo_texto.strip() and not html_para_texto(corpo_html) \
+            and not re.search(r"<(img|figure|table|hr)\b", corpo_html, re.I):
+        return None
+    secao: dict = {"titulo": titulo, "papel": _papel(titulo, papel, tipo)}
+    if corpo_html:
+        secao["html"] = corpo_html
+        if not para_gravar:
+            secao["texto"] = corpo_texto or html_para_texto(corpo_html)[:30000]
+    else:
+        secao["texto"] = corpo_texto
+    return secao
+
+
+def _secoes_legadas(d: dict) -> list[dict]:
+    secoes = []
+
+    def incluir(titulo: str, papel: str, valor: object) -> None:
+        if isinstance(valor, str) and valor.strip():
+            secoes.append({"titulo": titulo, "papel": papel, "texto": valor[:30000]})
+
+    if d.get("tipo") == "erro":
+        incluir("Mensagem ou sintoma", "sintoma", d.get("sint") or d.get("a"))
+        causas = d.get("causas") if isinstance(d.get("causas"), list) and d.get("causas") else [{"t": d.get("b"), "s": d.get("c")}]
+        for i, causa in enumerate(causas):
+            if not isinstance(causa, dict):
+                continue
+            incluir(f"Possível causa {i + 1}", "causa", causa.get("t"))
+            incluir("Como resolver", "solucao", causa.get("s"))
+    elif isinstance(d.get("secoes"), list) and d.get("secoes"):
+        for bruta in d["secoes"]:
+            secao = _normalizar_secao(bruta, False, str(d.get("tipo")))
+            if secao:
+                secoes.append(secao)
+    else:
+        incluir("Antes de começar", "conteudo", d.get("antes") or d.get("a"))
+        incluir("Passo a passo", "conteudo", d.get("b"))
+        incluir("Observações", "conteudo", d.get("c"))
+    return secoes
+
+
+def _lista_textos(valor: object, limite_item: int, limite_lista: int) -> list[str]:
+    itens = valor if isinstance(valor, list) else (valor.split(",") if isinstance(valor, str) else [])
+    vistos, saida = set(), []
+    for item in itens:
+        if not isinstance(item, str):
+            continue
+        limpo = item.strip()[:limite_item]
+        chave = _plano(limpo)
+        if not limpo or chave in vistos or len(saida) >= limite_lista:
+            continue
+        vistos.add(chave)
+        saida.append(limpo)
+    return saida
+
+
+def _titulo_sem_menu(titulo: str, menu: str) -> str:
+    m = re.match(r"^\s*(\d+)\s*[–-]\s*(.*)$", titulo or "")
+    if m and (not menu or m.group(1) == str(menu)):
+        return m.group(2).strip()
+    return (titulo or "").strip()
+
+
+def _resumir(valor: object) -> str:
+    limpo = re.sub(r"\s+", " ", str(valor or "")).strip()
+    if len(limpo) <= 600:
+        return limpo
+    corte = limpo[:600]
+    frase = corte.rfind(". ")
+    if frase > 300:
+        return corte[:frase + 1].strip()
+    espaco = corte.rfind(" ")
+    return (corte[:espaco] if espaco > 300 else corte).strip() + "…"
+
+
+def normalizar_registro(entrada: object, para_gravar: bool = False) -> dict | None:
+    """Converte qualquer registro (v2 ou antigo) para o schema v2."""
+    if not isinstance(entrada, dict):
+        return None
+    d = entrada
+    rid = _texto(d.get("id"), 100).strip()
+    tipo = d.get("tipo")
+    mod = _texto(d.get("mod"), 40).strip()
+    if not rid or tipo not in {"guia", "erro"} or not mod or not isinstance(d.get("titulo"), str) or not d["titulo"].strip():
+        return None
+    menu_bruto = str(d.get("menu")).strip() if isinstance(d.get("menu"), (str, int)) else ""
+    prefixo = re.match(r"^\s*(\d+)\s*[–-]\s*", d["titulo"])
+    menu = menu_bruto if re.fullmatch(r"\d{1,12}", menu_bruto) else (prefixo.group(1) if prefixo else "")
+    titulo_base = _titulo_sem_menu(d["titulo"], menu or (prefixo.group(1) if prefixo else ""))
+    titulo = f"{menu} – {titulo_base}" if menu else titulo_base
+    titulo = titulo[:140].strip()
+
+    secoes_entrada = d.get("secoes") if isinstance(d.get("secoes"), list) else []
+    tem_html = any(isinstance(sx, dict) and isinstance(sx.get("html"), str) and sx["html"].strip() for sx in secoes_entrada)
+    editor_html = _texto(d.get("editorHtml"), 4000000)
+    if tem_html or (d.get("schemaVersion") == SCHEMA_VERSION and secoes_entrada):
+        secoes = [sx for sx in (_normalizar_secao(x, para_gravar, tipo) for x in secoes_entrada) if sx]
+    elif editor_html and html_para_texto(editor_html):
+        secoes = [sx for sx in (_normalizar_secao(x, para_gravar, tipo) for x in _secoes_do_html(editor_html, tipo)) if sx]
+    else:
+        secoes = _secoes_legadas(d)
+    if para_gravar:
+        secoes = [sx for sx in (_normalizar_secao(x, True, tipo) for x in secoes) if sx]
+    else:
+        for sx in secoes:
+            if sx.get("html") and "texto" not in sx:
+                sx["texto"] = html_para_texto(sx["html"])[:30000]
+
+    resumo_fonte = d.get("resumo") if isinstance(d.get("resumo"), str) and d["resumo"].strip() else (
+        d.get("a") or d.get("sint") or d.get("antes") or d.get("editorPlain") or
+        (secoes[0].get("texto") if secoes else "") or "")
+    mensagem = _texto(d.get("mensagemErro"), 500).strip()
+    if not mensagem and tipo == "erro" and re.match(r"(rejei[cç][aã]o|erro)\b", titulo_base, re.I):
+        mensagem = titulo_base[:500]
+    links = []
+    if isinstance(d.get("links"), list):
+        for x in d["links"][:30]:
+            if isinstance(x, dict) and isinstance(x.get("url"), str) and re.match(r"https?://", x["url"], re.I):
+                links.append({"label": _texto(x.get("label"), 160) or x["url"], "url": x["url"][:2000]})
+    imagem = d.get("imagem") if isinstance(d.get("imagem"), str) and d["imagem"].startswith("data:image/webp;base64,") and len(d["imagem"]) < 1200000 else ""
+    video = _texto(d.get("video"), 500)
+    registro = {
+        "schemaVersion": SCHEMA_VERSION,
+        "id": rid,
+        "tipo": tipo,
+        "mod": mod,
+        "menu": menu,
+        "titulo": titulo,
+        "resumo": _resumir(resumo_fonte),
+        "secoes": secoes,
+        "mensagemErro": mensagem if tipo == "erro" else "",
+        "tags": _lista_textos(d.get("tags"), 40, 20),
+        "relacionados": [x for x in _lista_textos(d.get("relacionados"), 100, 20) if x != rid],
+        "links": links,
+        "imagem": imagem,
+        "imagemAlt": _texto(d.get("imagemAlt"), 160),
+        "video": video if re.match(r"https?://", video, re.I) else "",
+        "publishedAt": _timestamp(d.get("publishedAt") or d.get("published_at")),
+        "updatedAt": _timestamp(d.get("updatedAt") or d.get("updated_at")),
+        "substituiId": _texto(d.get("substituiId"), 100),
+        "personalizado": bool(d.get("personalizado")) or rid.startswith("custom-"),
+    }
+    if para_gravar:
+        for campo in ("mensagemErro", "tags", "relacionados", "links", "imagem", "imagemAlt",
+                      "video", "publishedAt", "updatedAt", "substituiId"):
+            if registro[campo] in ("", []):
+                del registro[campo]
+        if not registro["personalizado"]:
+            del registro["personalizado"]
+    return registro
+
+
+def normalizar_ou_original(bruto: object) -> object:
+    """Leitura nunca apaga dado: inválido sai como está."""
+    return normalizar_registro(bruto) or bruto
+
+
 def clean_contents(value: object, allowed_modules: set[str]) -> list[dict]:
     if not isinstance(value, list) or len(value) > 10000:
         raise ValueError("contents deve ser uma lista com até 10.000 registros")
@@ -75,26 +315,30 @@ def clean_contents(value: object, allowed_modules: set[str]) -> list[dict]:
     for row in value:
         if not isinstance(row, dict):
             raise ValueError("registro inválido")
-        item = dict(row)
-        if not isinstance(item.get("id"), str) or not item["id"].startswith("custom-"):
+        if not isinstance(row.get("id"), str) or not row["id"].startswith("custom-") or len(row["id"]) > 100:
             raise ValueError("id inválido")
-        if item["id"] in seen_ids:
+        if row["id"] in seen_ids:
             raise ValueError("id duplicado")
-        seen_ids.add(item["id"])
-        if item.get("tipo") not in {"guia", "erro"} or item.get("mod") not in allowed_modules:
+        seen_ids.add(row["id"])
+        if row.get("tipo") not in {"guia", "erro"} or row.get("mod") not in allowed_modules:
             raise ValueError("módulo ou tipo inválido")
-        if not isinstance(item.get("titulo"), str) or not item["titulo"].strip() or len(item["titulo"]) > 140:
+        if not isinstance(row.get("titulo"), str) or not row["titulo"].strip() or len(row["titulo"]) > 140:
             raise ValueError("título inválido")
-        menu = item.get("menu", "")
+        menu = row.get("menu", "")
         if not isinstance(menu, str) or len(menu) > 12 or (menu and not menu.isdigit()):
             raise ValueError("número de menu inválido")
-        html = item.get("editorHtml", "")
-        if not isinstance(html, str) or len(html) > 4_000_000:
-            raise ValueError("conteúdo excede o limite permitido")
-        item["personalizado"] = True
+        # Grava sempre no formato único v2, aceitando cliente antigo
+        # (editorHtml) e novo (secoes), como o Worker.
+        item = normalizar_registro({**row, "personalizado": True}, para_gravar=True)
+        tem_conteudo = bool(item) and (
+            any((sx.get("texto") or "").strip() or html_para_texto(sx.get("html")) for sx in item["secoes"])
+            or item.get("imagem") or item.get("video"))
+        if not item or not tem_conteudo:
+            raise ValueError("conteúdo vazio ou inválido")
+        if len(json.dumps(item, ensure_ascii=False)) > 1850000:
+            raise ValueError("o registro excede o limite de 1,85 MB do banco; reduza ou divida as imagens")
         clean.append(item)
     return clean
-
 
 FALHAS_AUTH: dict[str, list[float]] = {}
 LIMITE_FALHAS_AUTH = 10
@@ -160,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/contents":
             with connect_db() as db:
                 rows = db.execute("SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").fetchall()
-            contents = [json.loads(row[0]) for row in rows]
+            contents = [normalizar_ou_original(json.loads(row[0])) for row in rows]
             self.send_json(200, {"contents": contents})
             return
         if path == "/api/health":
@@ -172,13 +416,13 @@ class Handler(BaseHTTPRequestHandler):
             if not self.autorizado():
                 return
             with connect_db() as db:
-                contents = [json.loads(row[0]) for row in db.execute(
+                contents = [normalizar_ou_original(json.loads(row[0])) for row in db.execute(
                     "SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").fetchall()]
                 modules = [{"slug": row[0], "name": row[1]} for row in db.execute(
                     "SELECT slug,name FROM knowledge_modules ORDER BY name COLLATE NOCASE").fetchall()]
             exported_at = datetime.now(timezone.utc).isoformat()
             self.send_json(200, {
-                "version": 1,
+                "version": 2,
                 "exportedAt": exported_at,
                 "contents": contents,
                 "modules": modules,
@@ -202,9 +446,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         filename, mime = asset
         data = (ROOT / filename).read_bytes()
+        etag = '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
+        if etag in self.headers.get("If-None-Match", ""):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
