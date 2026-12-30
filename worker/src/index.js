@@ -197,6 +197,51 @@ async function writeContents(request, env, origin, replace) {
   }
 }
 
+// --- Comandos SQL (tela "Comandos SQL", só para quem está logado) ---
+// Tabela separada de knowledge_contents de propósito: comando SQL nunca
+// entra na listagem pública (/api/contents), na busca, no assistente ou
+// no MCP, que só leem knowledge_contents + registros do repositório.
+// A tabela é criada na primeira chamada autenticada (o workflow de
+// publicação só faz deploy, sem aplicar migrations); a migration
+// 0002_sql_commands.sql registra o mesmo desenho para o banco.
+let tabelaSqlPronta = false;
+async function garantirTabelaSql(env) {
+  if (tabelaSqlPronta) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sql_commands (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('select', 'update')),
+    command_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`).run();
+  tabelaSqlPronta = true;
+}
+
+function cleanSqlCommand(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError("Comando inválido.", 400);
+  }
+  if (typeof input.id !== "string" || !input.id.startsWith("sql-") || input.id.length > 100) {
+    throw new HttpError("ID inválido.", 400);
+  }
+  const { erros, avisos } = FORMATO.validarComandoSql(input);
+  if (erros.length) throw new HttpError(erros[0], 400);
+  const item = FORMATO.normalizarComandoSql(input);
+  if (!item) throw new HttpError("Comando inválido.", 400);
+  return { item, avisos };
+}
+
+async function listarComandosSql(env) {
+  await garantirTabelaSql(env);
+  const result = await env.DB.prepare(
+    "SELECT command_json FROM sql_commands ORDER BY kind, title COLLATE NOCASE").all();
+  return (result.results || [])
+    .map((row) => FORMATO.normalizarComandoSql(JSON.parse(row.command_json)))
+    .filter(Boolean);
+}
+
+
 async function handle(request, env) {
   const origin = allowedOrigin(request, env);
   const url = new URL(request.url);
@@ -300,9 +345,10 @@ async function handle(request, env) {
   if (request.method === "GET" && path === "/api/admin/backup") {
     if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
     try {
-      const [contents, modules] = await Promise.all([
+      const [contents, modules, sqlCommands] = await Promise.all([
         env.DB.prepare("SELECT content_json FROM knowledge_contents ORDER BY menu_number, title").all(),
         env.DB.prepare("SELECT slug, name FROM knowledge_modules ORDER BY name COLLATE NOCASE").all(),
+        listarComandosSql(env),
       ]);
       const exportedAt = new Date().toISOString();
       return json({
@@ -310,6 +356,7 @@ async function handle(request, env) {
         exportedAt,
         contents: (contents.results || []).map((row) => normalizarOuOriginal(JSON.parse(row.content_json))),
         modules: modules.results || [],
+        sqlCommands,
       }, 200, origin, {
         "Content-Disposition": `attachment; filename="base-conhecimento-backup-${exportedAt.slice(0, 10)}.json"`,
       });
@@ -325,6 +372,56 @@ async function handle(request, env) {
       return json({ lacunas: await listarLacunas(env) }, 200, origin);
     } catch {
       return error("Não foi possível listar as lacunas.", 500, origin);
+    }
+  }
+
+  // Comandos SQL: leitura e escrita exigem login (senha admin). Visitante
+  // não lista, não busca e não recebe comando nenhum por aqui.
+  if (request.method === "GET" && path === "/api/admin/sql-commands") {
+    if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
+    try {
+      return json({ commands: await listarComandosSql(env) }, 200, origin);
+    } catch {
+      return error("Não foi possível ler os comandos SQL.", 500, origin);
+    }
+  }
+  if (request.method === "POST" && path === "/api/admin/sql-commands") {
+    if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
+    try {
+      const payload = await readJson(request);
+      const { item, avisos } = cleanSqlCommand(payload?.command);
+      await garantirTabelaSql(env);
+      const stamp = new Date().toISOString();
+      const existente = await env.DB.prepare(
+        "SELECT created_at FROM sql_commands WHERE id = ?").bind(item.id).first();
+      item.createdAt = existente?.created_at || item.createdAt || stamp;
+      item.updatedAt = stamp;
+      await env.DB.prepare(`
+        INSERT INTO sql_commands(id, title, kind, command_json, created_at, updated_at)
+        VALUES(?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title=excluded.title,
+          kind=excluded.kind,
+          command_json=excluded.command_json,
+          updated_at=excluded.updated_at
+      `).bind(item.id, item.titulo, item.tipo, JSON.stringify(item), item.createdAt, stamp).run();
+      return json({ ok: true, command: item, avisos }, existente ? 200 : 201, origin);
+    } catch (cause) {
+      if (cause instanceof HttpError) return error(cause.message, cause.status, origin);
+      console.error("Failed to save SQL command", cause);
+      return error("Não foi possível salvar o comando SQL.", 500, origin);
+    }
+  }
+  if (request.method === "DELETE" && path.startsWith("/api/admin/sql-commands/")) {
+    if (!hasAdminAccess(request, env)) return negarAdmin(request, env, origin);
+    const id = decodeURIComponent(path.slice("/api/admin/sql-commands/".length));
+    if (!id.startsWith("sql-") || id.length > 100) return error("ID inválido.", 400, origin);
+    try {
+      await garantirTabelaSql(env);
+      await env.DB.prepare("DELETE FROM sql_commands WHERE id = ?").bind(id).run();
+      return json({ ok: true }, 200, origin);
+    } catch {
+      return error("Não foi possível excluir o comando SQL.", 500, origin);
     }
   }
 
