@@ -653,33 +653,40 @@ html.tema-transicao,html.tema-transicao *,html.tema-transicao *::before,html.tem
 @media(max-width:680px){.page-title{font-size:1.8rem}}
 
 /* Comandos SQL (só para quem está logado): cards no padrão do sistema,
-   código em painel azul-marinho nos dois temas. */
-.sql-head{margin:2px 0 18px}
-.sql-kicker{display:block;margin-bottom:6px;color:var(--guia);font-size:.68rem;font-weight:800;letter-spacing:.14em}
-.sql-head h1{font:700 clamp(1.7rem,2.3vw,2rem)/1.2 Poppins,system-ui,sans-serif;letter-spacing:-.045em;margin:0 0 7px;color:var(--ink)}
+   código em painel azul-marinho profundo nos dois temas e selos sólidos
+   de alto contraste (SELECT azul-petróleo, UPDATE vermelho fechado). */
+:root{--sql-select:#17456f;--sql-select-ink:#17456f;--sql-update:#a93226;--sql-update-ink:#a93226}
+:root[data-theme="dark"]{--sql-select-ink:#9fc1e5;--sql-update-ink:#ffaaa4}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--sql-select-ink:#9fc1e5;--sql-update-ink:#ffaaa4}}
+.sql-head{margin:2px 0 16px}
+.sql-head h1{font:700 clamp(1.7rem,2.3vw,2rem)/1.2 Poppins,system-ui,sans-serif;letter-spacing:-.045em;margin:0 0 6px;color:var(--ink)}
 .sql-head p{margin:0;color:var(--muted);max-width:62ch}
 .sql-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 8px}
 .sql-toolbar .sql-busca{flex:1 1 240px;min-height:46px}
-.sql-filtros{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.sql-filtros{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
 .sql-filtro{min-height:38px;padding:6px 15px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-weight:700;cursor:pointer}
-.sql-filtro[aria-pressed="true"]{background:var(--top);color:#fff}
+.sql-filtro[data-valor="select"]{color:var(--sql-select-ink)}
+.sql-filtro[data-valor="update"]{color:var(--sql-update-ink)}
+.sql-filtro[aria-pressed="true"]{background:var(--top);color:#fff;box-shadow:0 2px 8px rgba(14,38,76,.25)}
+.sql-filtro[data-valor="select"][aria-pressed="true"]{background:var(--sql-select);color:#fff}
+.sql-filtro[data-valor="update"][aria-pressed="true"]{background:var(--sql-update);color:#fff}
 .sql-filtro:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .sql-count{margin:0 0 14px;color:var(--muted);font-size:.88rem}
 .sql-list{display:grid;gap:14px}
-.sql-card{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--guia);border-radius:14px;padding:18px;box-shadow:var(--shadow)}
-.sql-card.update{border-top-color:var(--erro)}
+.sql-card{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--sql-select);border-radius:14px;padding:18px;box-shadow:var(--shadow)}
+.sql-card.update{border-top-color:var(--sql-update)}
 .sql-card-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px}
-.sql-badge{padding:3px 11px;border-radius:999px;font:800 .72rem/1.5 "Source Sans 3",system-ui,sans-serif;letter-spacing:.08em}
-.sql-badge.select{background:var(--guia-bg);color:var(--guia)}
-.sql-badge.update{background:var(--erro-bg);color:var(--erro)}
+.sql-badge{padding:4px 12px;border:1px solid rgba(255,255,255,.22);border-radius:999px;color:#fff;font:800 .72rem/1.5 "Source Sans 3",system-ui,sans-serif;letter-spacing:.09em;box-shadow:inset 0 1px rgba(255,255,255,.18),0 2px 6px rgba(14,38,76,.22)}
+.sql-badge.select{background:linear-gradient(180deg,#1d5484,var(--sql-select))}
+.sql-badge.update{background:linear-gradient(180deg,#bc3a2c,var(--sql-update))}
 .sql-card h3{margin:0;font:600 1.12rem/1.3 Poppins,system-ui,sans-serif;color:var(--ink)}
 .sql-desc{margin:0 0 12px;color:var(--muted)}
-.sql-code{margin:0 0 12px;padding:14px 16px;border-radius:11px;background:#0d2440;color:#e8eef8;font:500 .9rem/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto}
-.sql-code .sql-kw{color:#f2bd55;font-weight:700}
-.sql-code .sql-str{color:#9fd6a4}
-.sql-code .sql-num{color:#8fb0f0}
-.sql-code .sql-com{color:#91a9c5;font-style:italic}
-.sql-aviso{display:flex;gap:9px;margin:0 0 12px;padding:11px 13px;border:1px solid #f0dcae;border-radius:11px;background:#fff8e9;color:#76571d;font-size:.86rem;line-height:1.5}
+.sql-code{margin:0 0 12px;padding:14px 16px;border:1px solid #1d3f63;border-radius:11px;background:linear-gradient(180deg,#0d2748,#0b1f38);color:#eef4fc;font:500 .9rem/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto;box-shadow:inset 0 1px rgba(255,255,255,.07)}
+.sql-code .sql-kw{color:#ffd166;font-weight:700}
+.sql-code .sql-str{color:#a7e8b0}
+.sql-code .sql-num{color:#9fc1ff}
+.sql-code .sql-com{color:#a9bfd8;font-style:italic}
+.sql-aviso{display:flex;gap:9px;margin:0 0 12px;padding:11px 13px;border:1px solid #e3c98a;border-radius:11px;background:#fff6df;color:#6d4f14;font-size:.86rem;line-height:1.5}
 :root[data-theme="dark"] .sql-aviso{background:#3a2f14;border-color:#6b5518;color:#f2d492}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .sql-aviso{background:#3a2f14;border-color:#6b5518;color:#f2d492}}
 .sql-tags{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}
@@ -692,20 +699,40 @@ html.tema-transicao,html.tema-transicao *,html.tema-transicao *::before,html.tem
 .sql-empty h3{margin:0 0 8px;font:600 1.15rem/1.3 Poppins,system-ui,sans-serif;color:var(--ink)}
 .sql-empty p{margin:0 auto 18px;color:var(--muted);max-width:46ch}
 .sql-status{min-height:1.3em;margin:0 0 10px;color:var(--muted);font-size:.9rem}
-.sql-modal{width:min(100%,640px)}
-.sql-modal-body{max-height:calc(100dvh - 150px);overflow-y:auto}
-.sql-tipo{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--bg);margin-bottom:6px}
-.sql-tipo button{flex:1;min-height:44px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-weight:800;letter-spacing:.06em;cursor:pointer}
-.sql-tipo button[aria-pressed="true"]{background:var(--top);color:#fff}
-.sql-tipo button[data-tipo="update"][aria-pressed="true"]{background:var(--erro);color:#fff}
+/* Formulário compacto: título e tipo lado a lado, descrição baixa, SQL que
+   cresce até um teto e ações fixas no rodapé do painel. */
+.sql-modal{width:min(100%,680px);max-height:calc(100dvh - 40px);display:flex;flex-direction:column}
+.sql-modal .module-modal-head{padding:16px 20px 12px}
+.sql-modal .module-modal-kicker{margin-bottom:2px}
+.sql-modal-body{padding:14px 20px 16px;overflow-y:auto}
+.sql-form{display:grid;gap:10px}
+.sql-form .form-field{margin:0;min-width:0}
+.sql-form label{margin:0 0 4px;font-size:.8rem}
+.sql-form input,.sql-form textarea{box-sizing:border-box;width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:400 .95rem "Source Sans 3",system-ui,sans-serif}
+.sql-form input:focus,.sql-form textarea:focus{border-color:#d9a83f;outline:3px solid #f2bd5533}
+.sql-form-row-topo{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:12px;align-items:end}
+.sql-form .sql-form-descricao{min-height:52px;height:52px;resize:vertical}
+.sql-form .sql-form-sql{min-height:96px;max-height:220px;padding:12px 14px;border-color:#1d3f63;background:linear-gradient(180deg,#0d2748,#0b1f38);color:#eef4fc;caret-color:#ffd166;font:500 .92rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
+.sql-form .sql-form-sql::placeholder{color:#8fa9c4}
+.sql-form .sql-form-sql:focus{border-color:#d9a83f;outline:3px solid #f2bd5540}
+.sql-tipo{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--bg)}
+.sql-tipo button{flex:1;min-height:38px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-weight:800;letter-spacing:.06em;cursor:pointer}
+.sql-tipo button[data-tipo="select"]{color:var(--sql-select-ink)}
+.sql-tipo button[data-tipo="update"]{color:var(--sql-update-ink)}
+.sql-tipo button[aria-pressed="true"]{color:#fff;box-shadow:0 2px 8px rgba(14,38,76,.25)}
+.sql-tipo button[data-tipo="select"][aria-pressed="true"]{background:linear-gradient(180deg,#1d5484,var(--sql-select))}
+.sql-tipo button[data-tipo="update"][aria-pressed="true"]{background:linear-gradient(180deg,#bc3a2c,var(--sql-update))}
 .sql-tipo button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.sql-form-sql{font-family:ui-monospace,SFMono-Regular,Consolas,monospace!important;font-size:.92rem!important;min-height:150px!important;line-height:1.6}
-.sql-avisos{margin:0 0 6px;padding:12px 14px;border:1px solid #f0dcae;border-radius:11px;background:#fff8e9;color:#76571d;font-size:.86rem;line-height:1.55}
+.sql-avisos{margin:0;padding:11px 13px;border:1px solid #e3c98a;border-radius:11px;background:#fff6df;color:#6d4f14;font-size:.86rem;line-height:1.5}
 :root[data-theme="dark"] .sql-avisos{background:#3a2f14;border-color:#6b5518;color:#f2d492}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .sql-avisos{background:#3a2f14;border-color:#6b5518;color:#f2d492}}
 .sql-avisos[hidden]{display:none}
 .sql-avisos ul{margin:6px 0 0;padding-left:20px}
-@media(max-width:640px){.sql-toolbar{flex-direction:column;align-items:stretch}.sql-filtros{justify-content:space-between}.sql-filtro{flex:1}.sql-card{padding:15px}.sql-actions .btn{flex:1}.sql-actions .sql-spacer{display:none}}
+.sql-form .module-modal-status{min-height:0;margin:0}
+.sql-form .module-modal-status:empty{display:none}
+.sql-form .module-modal-actions{position:sticky;bottom:-16px;z-index:1;margin:2px -20px -16px;padding:12px 20px 16px;border-top:1px solid var(--line);background:var(--surface)}
+.sql-form .module-modal-actions button{min-height:44px}
+@media(max-width:640px){.sql-toolbar{flex-direction:column;align-items:stretch}.sql-filtros{justify-content:space-between}.sql-filtro{flex:1;min-height:42px}.sql-card{padding:15px}.sql-actions .btn{flex:1}.sql-actions .sql-spacer{display:none}.sql-modal{max-height:calc(100dvh - 24px)}.sql-modal .module-modal-head{padding:14px 16px 10px}.sql-modal-body{padding:12px 16px 14px}.sql-form-row-topo{grid-template-columns:1fr;gap:10px}.sql-form .module-modal-actions{bottom:-14px;margin:2px -16px -14px;padding:10px 16px 14px}}
 </style>
 <section class="site-login" id="site-login" aria-labelledby="site-login-title" hidden>
   <form class="site-login-card" id="site-login-form">
@@ -1147,7 +1174,6 @@ setTimeout(()=>location.reload(),600);}catch(e){status.textContent="Não foi pos
     f.appendChild(voltar("#inicio","Voltar para o início"));
     f.appendChild(crumb([["Início","#inicio"],["Comandos SQL"]]));
     const head=el("div","sql-head");
-    head.appendChild(el("span","sql-kicker","ACESSO RESTRITO · SOMENTE COM LOGIN"));
     head.appendChild(el("h1",null,"Comandos SQL"));
     head.appendChild(el("p",null,"SELECTs e UPDATEs guardados para agilizar os processos do dia a dia. Copie com um toque e confira antes de rodar — principalmente UPDATE, que altera dados."));
     page.appendChild(head);
@@ -1161,7 +1187,7 @@ setTimeout(()=>location.reload(),600);}catch(e){status.textContent="Não foi pos
     let filtro="todos";
     const botoesFiltro={};
     [["todos","Todos"],["select","SELECT"],["update","UPDATE"]].forEach(([valor,rotulo])=>{
-      const b=el("button","sql-filtro",rotulo);b.type="button";
+      const b=el("button","sql-filtro",rotulo);b.type="button";b.dataset.valor=valor;
       b.setAttribute("aria-pressed",String(filtro===valor));
       b.onclick=()=>{filtro=valor;Object.entries(botoesFiltro).forEach(([v,x])=>x.setAttribute("aria-pressed",String(v===valor)));pintar();};
       botoesFiltro[valor]=b;filtros.appendChild(b);
@@ -1253,7 +1279,7 @@ setTimeout(()=>location.reload(),600);}catch(e){status.textContent="Não foi pos
       const fechar=()=>fecharModalSql(backdrop);
       modal.appendChild(cabecalhoModalSql("Comandos SQL",
         existente?"Editar comando":"Adicionar comando",fechar));
-      const body=el("div","module-modal-body sql-modal-body"),form=el("form");
+      const body=el("div","module-modal-body sql-modal-body"),form=el("form","sql-form");
       form.noValidate=true;
       const campo=(rotulo,controle,dica)=>{
         const wrap=el("div","form-field"),label=el("label",null,rotulo);
@@ -1274,11 +1300,11 @@ setTimeout(()=>location.reload(),600);}catch(e){status.textContent="Não foi pos
         b.onclick=()=>{tipo=valor;Object.entries(botoesTipo).forEach(([v,x])=>x.setAttribute("aria-pressed",String(v===valor)));confirmado=false;salvar.textContent=existente?"Salvar alterações":"Adicionar comando";};
         botoesTipo[valor]=b;tipoBox.appendChild(b);
       });
-      const descricao=el("textarea");descricao.id="sql-form-descricao";
+      const descricao=el("textarea","sql-form-descricao");descricao.id="sql-form-descricao";descricao.rows=2;
       descricao.maxLength=1000;descricao.placeholder="Para qual processo ele serve? Quando usar?";
       descricao.value=existente?.descricao||"";
       const sql=el("textarea","sql-form-sql");sql.id="sql-form-sql";
-      sql.placeholder="SELECT ... FROM ... WHERE ...";sql.spellcheck=false;
+      sql.placeholder="SELECT ... FROM ... WHERE ...";sql.spellcheck=false;sql.rows=5;
       sql.value=existente?.sql||"";
       const tags=el("input");tags.id="sql-form-tags";tags.type="text";
       tags.placeholder="estoque, conferência, produtos";
@@ -1293,15 +1319,19 @@ setTimeout(()=>location.reload(),600);}catch(e){status.textContent="Não foi pos
       salvar.type="submit";
       actions.appendChild(cancelar);actions.appendChild(salvar);
       const tipoWrap=el("div","form-field");
-      tipoWrap.appendChild(el("label",null,"Tipo do comando"));tipoWrap.appendChild(tipoBox);
-      form.appendChild(campo("Título",titulo));
-      form.appendChild(tipoWrap);
-      form.appendChild(campo("Descrição do processo",descricao,"Opcional, mas ajuda a achar o comando depois."));
+      tipoWrap.appendChild(el("label",null,"Tipo"));tipoWrap.appendChild(tipoBox);
+      const linhaTopo=el("div","sql-form-row-topo");
+      linhaTopo.appendChild(campo("Título",titulo));
+      linhaTopo.appendChild(tipoWrap);
+      form.appendChild(linhaTopo);
+      form.appendChild(campo("Descrição do processo",descricao));
       form.appendChild(campo("Comando SQL",sql));
-      form.appendChild(campo("Tags (separadas por vírgula)",tags));
+      form.appendChild(campo("Tags",tags));
       form.appendChild(avisos);form.appendChild(formStatus);form.appendChild(actions);
       body.appendChild(form);modal.appendChild(body);
       backdrop=abrirModalSql(modal);
+      const ajustarSql=()=>{sql.style.height="auto";sql.style.height=Math.min(sql.scrollHeight,220)+"px";};
+      sql.addEventListener("input",ajustarSql);ajustarSql();
       let confirmado=false;
       [titulo,descricao,sql,tags].forEach(campoEl=>campoEl.addEventListener("input",()=>{
         if(confirmado){confirmado=false;salvar.textContent=existente?"Salvar alterações":"Adicionar comando";}
@@ -1381,7 +1411,6 @@ setTimeout(()=>location.reload(),600);}catch(e){status.textContent="Não foi pos
       status.textContent="";
       const box=el("section","empty sql-empty");
       box.appendChild(el("h3",null,"Faça login para ver os comandos"));
-      box.appendChild(el("p",null,"Os comandos SQL são restritos a quem está logado com a senha administrativa."));
       const b=el("button","btn primary","Fazer login");b.type="button";
       b.onclick=()=>mostrarLogin();box.appendChild(b);lista.appendChild(box);
     }else if(comandosSqlCache){pintar();recarregar();}
