@@ -6,6 +6,7 @@ on:
     paths:
       - "worker/**"
       - "base-conhecimento-dados.js"
+      - "base-conhecimento-formato.js"
       - ".github/workflows/publicar-worker.yml"
   workflow_dispatch:
 
